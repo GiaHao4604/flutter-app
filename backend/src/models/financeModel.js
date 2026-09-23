@@ -428,16 +428,28 @@ async function listBudgets(userId, monthKey) {
      JOIN categories c ON c.id = b.category_id
      LEFT JOIN transactions t
        ON t.user_id = b.user_id
-      AND t.transaction_date >= ?
-      AND t.transaction_date < ?
+      AND (
+        (b.start_date IS NOT NULL AND b.end_date IS NOT NULL 
+         AND t.transaction_date >= b.start_date 
+         AND t.transaction_date <= b.end_date)
+        OR
+        ((b.start_date IS NULL OR b.end_date IS NULL)
+         AND t.transaction_date >= ? AND t.transaction_date < ?)
+      )
       LEFT JOIN calendar_entries ce
         ON ce.id = t.calendar_entry_id
      WHERE b.user_id = ? 
-       AND b.month_key = ? 
-       AND (b.end_date IS NULL OR b.end_date >= CURRENT_DATE())
+       AND (
+         b.month_key = ? 
+         OR 
+         (b.start_date IS NOT NULL AND b.end_date IS NOT NULL 
+          AND b.start_date <= LAST_DAY(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'))
+          AND b.end_date >= STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d')
+         )
+       )
      GROUP BY b.id, c.id
      ORDER BY c.sort_order ASC, c.name ASC`,
-    [startKey, endKey, userId, normalizedMonthKey],
+    [startKey, endKey, userId, normalizedMonthKey, normalizedMonthKey, normalizedMonthKey],
   );
 
   const items = rows.map(normalizeBudgetRow);

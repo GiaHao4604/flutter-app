@@ -1059,9 +1059,38 @@ class _BudgetDetailScreenState extends State<BudgetDetailScreen> {
                                       Text(
                                         _formatVnd(_safeToSpendToday),
                                         style: TextStyle(
-                                          color: _safeToSpendToday == 0 && (limit - _totalSpent) < 0 
-                                              ? Colors.redAccent 
+                                          color: _safeToSpendToday == 0 && (limit - _totalSpent) < 0
+                                              ? Colors.redAccent
                                               : const Color(0xFF2ECC71),
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Container(
+                                        height: 1,
+                                        color: Colors.white.withValues(alpha: 0.08),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      const Text(
+                                        'Chi tiêu thực tế hôm nay',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _formatVnd(_actualDailySpend),
+                                        style: TextStyle(
+                                          color: _actualDailySpend == 0
+                                              ? Colors.white54
+                                              : _actualDailySpend > _safeToSpendToday
+                                                  ? Colors.redAccent
+                                                  : _actualDailySpend >= (_safeToSpendToday * 0.8).toInt()
+                                                      ? const Color(0xFFFFC107)
+                                                      : const Color(0xFF2ECC71),
                                           fontSize: 22,
                                           fontWeight: FontWeight.w800,
                                         ),

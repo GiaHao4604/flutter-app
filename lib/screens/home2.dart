@@ -1046,8 +1046,10 @@ class _Home2State extends State<Home2> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
         elevation: 0,
@@ -1183,10 +1185,11 @@ class _Home2State extends State<Home2> {
                                       filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                                       child: Container(
                                         constraints: const BoxConstraints(
-                                          minWidth: 180,
+                                          minWidth: 48,
+                                          maxWidth: 300,
                                         ),
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 20,
+                                          horizontal: 16,
                                           vertical: 2,
                                         ),
                                         decoration: BoxDecoration(
@@ -1194,7 +1197,13 @@ class _Home2State extends State<Home2> {
                                         ),
                                     child: TextField(
                                       controller: _captionController,
-                                      textAlign: TextAlign.left,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                      inputFormatters: [
+                                        LengthLimitingTextInputFormatter(25),
+                                      ],
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (_) => FocusScope.of(context).unfocus(),
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.w500,
@@ -1202,7 +1211,7 @@ class _Home2State extends State<Home2> {
                                       ),
                                       cursorColor: Colors.white,
                                       decoration: const InputDecoration(
-                                        hintText: 'Thêm một tin nhắn',
+                                        hintText: 'Nhập chú thích...',
                                         hintStyle: TextStyle(
                                           color: Color(0xFFEFEFEF),
                                           fontWeight: FontWeight.w500,
@@ -1330,7 +1339,7 @@ class _Home2State extends State<Home2> {
                 ],
               ),
             ),
-          ],
+          ]),
         ),
       ),
     );

@@ -16,31 +16,43 @@ const transporter = nodemailer.createTransport({
  * @param {string} toEmail - Email người nhận
  * @param {string} otpCode - Mã OTP gồm 6 chữ số
  */
-async function sendOtpEmail(toEmail, otpCode) {
+async function sendOtpEmail(toEmail, otpCode, type = 'forgot_password') {
   // Nếu chưa cấu hình email trong .env, ném ra lỗi để thông báo
   if (!process.env.SMTP_EMAIL || !process.env.SMTP_PASSWORD) {
     console.warn('⚠️ Cảnh báo: Chưa cấu hình SMTP_EMAIL và SMTP_PASSWORD trong file .env');
     return false;
   }
 
+  let subject = 'Mã xác nhận khôi phục mật khẩu (OTP)';
+  let title = 'Khôi phục mật khẩu';
+  let desc = 'Bạn đã yêu cầu đặt lại mật khẩu cho tài khoản tại ứng dụng <b>MoneyLife</b>.';
+  let note = 'Mã này sẽ hết hạn trong vòng 10 phút. Nếu bạn không yêu cầu thay đổi mật khẩu, vui lòng bỏ qua email này.';
+
+  if (type === 'register') {
+    subject = 'Mã xác nhận đăng ký tài khoản (OTP)';
+    title = 'Xác nhận đăng ký tài khoản';
+    desc = 'Chào mừng bạn đến với <b>MoneyLife</b>! Đây là mã xác nhận (OTP) để hoàn tất việc đăng ký tài khoản của bạn.';
+    note = 'Mã này sẽ hết hạn trong vòng 10 phút. Nếu bạn không thực hiện đăng ký tài khoản, vui lòng bỏ qua email này.';
+  }
+
   const mailOptions = {
     from: `"MoneyLife" <${process.env.SMTP_EMAIL}>`,
     to: toEmail,
-    subject: 'Mã xác nhận khôi phục mật khẩu (OTP)',
+    subject: subject,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
-        <h2 style="color: #4A46DE; text-align: center;">Khôi phục mật khẩu</h2>
+        <h2 style="color: #4A46DE; text-align: center;">${title}</h2>
         <p>Xin chào,</p>
-        <p>Bạn đã yêu cầu đặt lại mật khẩu cho tài khoản tại ứng dụng <b>MoneyLife</b>.</p>
+        <p>${desc}</p>
         <p>Mã xác nhận (OTP) của bạn là:</p>
         <div style="text-align: center; margin: 24px 0;">
           <span style="font-size: 28px; font-weight: bold; letter-spacing: 4px; color: #333; background: #F5F5F8; padding: 12px 24px; border-radius: 8px;">
             ${otpCode}
           </span>
         </div>
-        <p style="color: #61636F; font-size: 14px;">Mã này sẽ hết hạn trong vòng 10 phút. Nếu bạn không yêu cầu thay đổi mật khẩu, vui lòng bỏ qua email này.</p>
+        <p style="color: #61636F; font-size: 14px;">${note}</p>
         <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
-        <p style="color: #999; font-size: 12px; text-align: center;">MoneyLife - Đồng hành cùng con</p>
+        <p style="color: #999; font-size: 12px; text-align: center;">MoneyLife - Đồng hành cùng bạn</p>
       </div>
     `,
   };

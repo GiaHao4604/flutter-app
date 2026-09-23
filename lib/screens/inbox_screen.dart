@@ -59,6 +59,7 @@ class _InboxScreenState extends State<InboxScreen> {
   void _showPostSnapshotDialog(Map<String, dynamic> snapshot) {
     final formatVnd = NumberFormat.decimalPattern('vi_VN');
     final amount = snapshot['amount'] != null ? int.tryParse(snapshot['amount'].toString()) ?? 0 : 0;
+    final isExpense = snapshot['is_expense'] == 1 || snapshot['is_expense'] == true || snapshot['is_expense'] == '1' || snapshot['is_expense'] == 'true';
     
     showDialog(
       context: context,
@@ -118,7 +119,11 @@ class _InboxScreenState extends State<InboxScreen> {
                         const SizedBox(height: 4),
                         Text(
                           '${formatVnd.format(amount)} VND',
-                          style: GoogleFonts.manrope(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold),
+                          style: GoogleFonts.manrope(
+                            color: isExpense ? Colors.redAccent : const Color(0xFF2ECC71), 
+                            fontSize: 16, 
+                            fontWeight: FontWeight.bold
+                          ),
                         ),
                       ],
                       const SizedBox(height: 24),

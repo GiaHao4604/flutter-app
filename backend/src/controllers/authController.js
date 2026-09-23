@@ -31,7 +31,7 @@ function createAccessToken(user) {
     {
       sub: user.id,
       email: user.email,
-      name: user.name,
+      role: user.role,
     },
     process.env.JWT_SECRET,
     {
@@ -64,7 +64,7 @@ async function sendRegisterOtp(req, res) {
     );
 
     const { sendOtpEmail } = require('../utils/emailService');
-    const isEmailSent = await sendOtpEmail(email, otp);
+    const isEmailSent = await sendOtpEmail(email, otp, 'register');
 
     if (isEmailSent) {
       return res.json({ success: true, message: 'Mã OTP đã được gửi đến email của bạn.' });

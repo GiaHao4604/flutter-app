@@ -1853,78 +1853,27 @@ class CreateGroupSheetState extends State<CreateGroupSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            // Kind selector
-            Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedKind = 'expense'),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      decoration: BoxDecoration(
-                        color: _selectedKind == 'expense'
-                            ? const Color(0xFFFF4D4D).withValues(alpha: 0.15)
-                            : const Color(0xFF1C1C1E),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: _selectedKind == 'expense'
-                              ? const Color(0xFFFF4D4D)
-                              : Colors.transparent,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Text(
-                        'Khoản chi',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.manrope(
-                          color: _selectedKind == 'expense'
-                              ? const Color(0xFFFF4D4D)
-                              : Colors.white54,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
+            Container(
+              height: 56,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFF4D4D).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: const Color(0xFFFF4D4D),
+                  width: 1.5,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedKind = 'income'),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      decoration: BoxDecoration(
-                        color: _selectedKind == 'income'
-                            ? const Color(0xFF2ECC71).withValues(alpha: 0.15)
-                            : const Color(0xFF1C1C1E),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: _selectedKind == 'income'
-                              ? const Color(0xFF2ECC71)
-                              : Colors.transparent,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Text(
-                        'Khoản thu',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.manrope(
-                          color: _selectedKind == 'income'
-                              ? const Color(0xFF2ECC71)
-                              : Colors.white54,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                'Khoản chi',
+                style: GoogleFonts.manrope(
+                  color: const Color(0xFFFF4D4D),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
                 ),
-              ],
+              ),
             ),
             const SizedBox(height: 32),
-            // Save button
             FilledButton(
               onPressed: _save,
               style: FilledButton.styleFrom(
