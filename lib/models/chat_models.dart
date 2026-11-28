@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class ChatUser {
   const ChatUser({
     required this.id,
@@ -28,10 +30,64 @@ class ChatConversation {
     required this.hasImage,
   });
 
+  /// Chuyển đổi các tin nhắn hệ thống / thẻ hẹn / vị trí JSON thành định dạng tóm tắt thân thiện
+  static String formatLastMessage(String rawMessage, {String? imageUrl}) {
+    if (imageUrl != null && imageUrl.isNotEmpty) {
+      return '📷 [Hình ảnh]';
+    }
+    final raw = rawMessage.trim();
+    if (raw.isEmpty) {
+      return 'Bắt đầu cuộc trò chuyện...';
+    }
+    if (raw.startsWith('[APPOINTMENT_CARD]:')) {
+      try {
+        final jsonStr = raw.replaceFirst('[APPOINTMENT_CARD]:', '');
+        final data = jsonDecode(jsonStr);
+        final itemTitle = data['item_title']?.toString() ?? '';
+        if (itemTitle.isNotEmpty) {
+          return '📅 [Lịch hẹn] Hẹn lấy: $itemTitle';
+        }
+        return '📅 [Lịch hẹn] Thông tin hẹn lấy đồ';
+      } catch (_) {
+        return '📅 [Lịch hẹn] Thông tin hẹn lấy đồ';
+      }
+    }
+    if (raw.startsWith('[LOCATION_CARD]:')) {
+      try {
+        final jsonStr = raw.replaceFirst('[LOCATION_CARD]:', '');
+        final data = jsonDecode(jsonStr);
+        final addr = data['address']?.toString() ?? '';
+        if (addr.isNotEmpty) {
+          return '📍 [Vị trí] $addr';
+        }
+        return '📍 [Vị trí] Đã chia sẻ điểm hẹn';
+      } catch (_) {
+        return '📍 [Vị trí] Đã chia sẻ điểm hẹn';
+      }
+    }
+    if (raw.startsWith('[TRANSACTION_CANCELLED]:')) {
+      try {
+        final jsonStr = raw.replaceFirst('[TRANSACTION_CANCELLED]:', '');
+        final data = jsonDecode(jsonStr);
+        final itemTitle = data['item_title']?.toString() ?? '';
+        if (itemTitle.isNotEmpty) {
+          return '❌ [Hủy hẹn] Đã hủy chốt: $itemTitle';
+        }
+        return '❌ [Hủy hẹn] Đã hủy hẹn lấy đồ';
+      } catch (_) {
+        return '❌ [Hủy hẹn] Đã hủy hẹn lấy đồ';
+      }
+    }
+    if (raw.startsWith('[SHARED_POST]:')) {
+      return '🎁 [Món đồ chia sẻ]';
+    }
+    return raw;
+  }
+
   factory ChatConversation.fromJson(Map<String, dynamic> json) {
-    final lastMessage = json['last_message']?.toString() ?? '';
+    final rawMessage = json['last_message']?.toString() ?? '';
     final lastImage = json['last_image_url']?.toString();
-    final preview = lastImage != null && lastImage.isNotEmpty ? '📷 Ảnh' : lastMessage;
+    final preview = formatLastMessage(rawMessage, imageUrl: lastImage);
 
     return ChatConversation(
       conversationId: int.tryParse(json['conversation_id']?.toString() ?? '') ?? 0,
@@ -141,7 +197,7 @@ class ChatMessage {
     if (imageUrl != null && imageUrl!.isNotEmpty) {
       return '📷 Ảnh';
     }
-    return text?.trim().isEmpty == true ? '...' : text ?? '';
+    return ChatConversation.formatLastMessage(text ?? '');
   }
 }
 

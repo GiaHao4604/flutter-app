@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/auth_session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
@@ -22,11 +23,9 @@ class ChatApiResult {
 }
 
 class ChatApiService {
-  static const String _lanBaseUrl = 'http://192.168.1.240:3000/api/chat';
-  static const String _androidEmulatorBaseUrl = 'http://10.0.2.2:3000/api/chat';
   static String? _activeBaseUrl;
   static List<String> _lastTriedBaseUrls = <String>[];
-  static final String _basePath = _resolveBaseUrl();
+  static final String _basePath = ApiConfig.chatBaseUrl;
   final AuthSessionService _sessionService = AuthSessionService();
 
   static String get activeOrigin {
@@ -36,35 +35,7 @@ class ChatApiService {
       final portPart = uri.hasPort ? ':${uri.port}' : '';
       return '${uri.scheme}://${uri.host}$portPart';
     }
-    return 'http://localhost:3000';
-  }
-
-  static String _resolveBaseUrl() {
-    const configuredBaseUrl = String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: '',
-    );
-    if (configuredBaseUrl.isNotEmpty) {
-      return configuredBaseUrl.replaceFirst(
-        RegExp(r'/api/[^/]+$'),
-        '/api/chat',
-      );
-    }
-
-    if (kIsWeb) {
-      return 'http://localhost:3000/api/chat';
-    }
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        return 'http://10.0.2.2:3000/api/chat';
-      case TargetPlatform.iOS:
-      case TargetPlatform.macOS:
-      case TargetPlatform.windows:
-      case TargetPlatform.linux:
-        return 'http://localhost:3000/api/chat';
-      default:
-        return 'http://localhost:3000/api/chat';
-    }
+    return ApiConfig.baseOrigin;
   }
 
   Future<String?> _getToken() async {
@@ -211,6 +182,119 @@ class ChatApiService {
     }
   }
 
+  Future<ChatApiResult> deleteConversation({
+    required int conversationId,
+  }) async {
+    try {
+      final token = await _sessionService.getToken();
+      if (token == null) {
+        return const ChatApiResult(success: false, message: 'Chưa đăng nhập', statusCode: 401);
+      }
+      final response = await _runWithBaseUrlFallback(
+        (baseUrl) => http
+            .delete(
+              Uri.parse('$baseUrl/conversations/$conversationId'),
+              headers: {'Authorization': 'Bearer $token'},
+            )
+            .timeout(const Duration(seconds: 12)),
+      );
+      final decoded = _decodeJson(response.body);
+      return ChatApiResult(
+        success: decoded['success'] == true,
+        message: decoded['message']?.toString() ?? 'Đã xóa cuộc trò chuyện',
+        statusCode: response.statusCode,
+        data: decoded,
+      );
+    } catch (error) {
+      return ChatApiResult(success: false, message: _buildErrorMessage(error), statusCode: 0);
+    }
+  }
+
+  Future<ChatApiResult> reportConversation({
+    required int conversationId,
+    required int partnerId,
+    required String reason,
+    String? detail,
+    int? itemId,
+    Uint8List? evidenceBytes,
+    String? evidenceFileName,
+  }) async {
+    try {
+      final token = await _sessionService.getToken();
+      if (token == null) {
+        return const ChatApiResult(success: false, message: 'Chưa đăng nhập', statusCode: 401);
+      }
+
+      if (evidenceBytes != null && evidenceBytes.isNotEmpty) {
+        final safeName = (evidenceFileName != null && evidenceFileName.trim().isNotEmpty)
+            ? evidenceFileName.trim()
+            : 'evidence_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        final lower = safeName.toLowerCase();
+        final subType = lower.endsWith('.png')
+            ? 'png'
+            : (lower.endsWith('.webp') ? 'webp' : 'jpeg');
+
+        final streamedResponse = await _runWithBaseUrlFallback((baseUrl) async {
+          final uri = Uri.parse('$baseUrl/conversations/$conversationId/report');
+          final request = http.MultipartRequest('POST', uri);
+          request.headers['Authorization'] = 'Bearer $token';
+          request.fields['partner_id'] = partnerId.toString();
+          request.fields['reason'] = reason;
+          if (detail != null && detail.trim().isNotEmpty) {
+            request.fields['detail'] = detail.trim();
+          }
+          if (itemId != null && itemId > 0) {
+            request.fields['item_id'] = itemId.toString();
+          }
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'evidence_image',
+              evidenceBytes,
+              filename: safeName,
+              contentType: MediaType('image', subType),
+            ),
+          );
+          return request.send().timeout(const Duration(seconds: 25));
+        });
+        final response = await http.Response.fromStream(streamedResponse);
+        final decoded = _decodeJson(response.body);
+        return ChatApiResult(
+          success: decoded['success'] == true,
+          message: decoded['message']?.toString() ?? 'Đã gửi báo cáo',
+          statusCode: response.statusCode,
+          data: decoded,
+        );
+      }
+
+      final response = await _runWithBaseUrlFallback(
+        (baseUrl) => http
+            .post(
+              Uri.parse('$baseUrl/conversations/$conversationId/report'),
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({
+                'partner_id': partnerId,
+                'reason': reason,
+                if (detail != null && detail.trim().isNotEmpty) 'detail': detail.trim(),
+                if (itemId != null && itemId > 0) 'item_id': itemId,
+              }),
+            )
+            .timeout(const Duration(seconds: 12)),
+      );
+      final decoded = _decodeJson(response.body);
+      return ChatApiResult(
+        success: decoded['success'] == true,
+        message: decoded['message']?.toString() ?? 'Đã gửi báo cáo',
+        statusCode: response.statusCode,
+        data: decoded,
+      );
+    } catch (error) {
+      return ChatApiResult(success: false, message: _buildErrorMessage(error), statusCode: 0);
+    }
+  }
+
   Future<T> _runWithBaseUrlFallback<T>(
     Future<T> Function(String baseUrl) request,
   ) async {
@@ -241,28 +325,7 @@ class ChatApiService {
   }
 
   List<String> _candidateBaseUrls() {
-    final result = <String>[];
-    final seen = <String>{};
-
-    void add(String value) {
-      final normalized = value.trim();
-      if (normalized.isEmpty || seen.contains(normalized)) {
-        return;
-      }
-      seen.add(normalized);
-      result.add(normalized);
-    }
-
-    if (_activeBaseUrl != null) {
-      add(_activeBaseUrl!);
-    }
-    add(_lanBaseUrl);
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      add(_androidEmulatorBaseUrl);
-    }
-    add(_basePath);
-
-    return result;
+    return ApiConfig.candidateApiUrls('chat', activeBaseUrl: _activeBaseUrl);
   }
 
   Map<String, dynamic> _decodeJson(String body) {

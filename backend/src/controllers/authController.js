@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { pool } = require('../config/db');
+const { recordAuditLog } = require('../utils/auditLogger');
+const { uploadImageBuffer, deleteCloudOrDiskFile } = require('../utils/cloudinaryHelper');
 
 // --- CÁC HÀM TRỢ GIÚP (HELPERS) ---
 
@@ -35,7 +37,7 @@ function createAccessToken(user) {
     },
     process.env.JWT_SECRET,
     {
-      expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+      expiresIn: process.env.JWT_EXPIRES_IN || '180d',
     },
   );
 }
@@ -83,19 +85,18 @@ async function register(req, res) {
     const name = String(req.body.name || '').trim();
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
-    const otpCode = String(req.body.otp_code || '').trim();
 
-    if (!name || !email || !password || !otpCode) {
+    if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Thiếu thông tin hoặc mã OTP',
+        message: 'Vui lòng nhập đầy đủ họ tên, email và mật khẩu',
       });
     }
 
     if (password.length < 6) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 6 characters',
+        message: 'Mật khẩu phải từ 6 ký tự trở lên',
       });
     }
 
@@ -108,17 +109,6 @@ async function register(req, res) {
       });
     }
 
-    // Kiểm tra OTP hợp lệ
-    const [otpRows] = await pool.query(
-      'SELECT id FROM register_otps WHERE email = ? AND otp_code = ? AND used = 0 AND expires_at > NOW() LIMIT 1',
-      [email, otpCode],
-    );
-
-    if (otpRows.length === 0) {
-      return res.status(400).json({ success: false, message: 'Mã OTP không đúng hoặc đã hết hạn' });
-    }
-
-    const otpId = otpRows[0].id;
     const passwordHash = hashPassword(password);
 
     const [result] = await pool.query(
@@ -126,23 +116,27 @@ async function register(req, res) {
       [name, email, passwordHash],
     );
 
-    // Đánh dấu OTP đã dùng
-    await pool.query('UPDATE register_otps SET used = 1 WHERE id = ?', [otpId]);
+    const user = {
+      id: result.insertId,
+      name,
+      email,
+      role: 'user',
+    };
+    const token = createAccessToken(user);
 
     return res.status(201).json({
       success: true,
-      message: 'User registered successfully',
+      message: 'Đăng ký tài khoản thành công',
       data: {
-        id: result.insertId,
-        name,
-        email,
+        token,
+        user,
       },
     });
   } catch (error) {
     console.error('Register error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: 'Lỗi server khi đăng ký',
     });
   }
 }
@@ -199,7 +193,7 @@ async function login(req, res) {
         avatar_url: user.avatar_url || null,
         role: user.role,
         is_banned: user.is_banned,
-        token: createAccessToken(user),
+      token: (user.role === 'admin' || user.role === 'director_admin' ? (() => { recordAuditLog({ user: { sub: user.id, name: user.name, email: user.email, role: user.role } }, 'Đăng nhập Admin', 'auth', user.id, `Đăng nhập cổng quản trị (${user.role === 'director_admin' ? 'Giám đốc' : 'Admin'}) - IP: ${req.headers['x-forwarded-for'] || req.ip || 'không xác định'}`); return createAccessToken(user); })() : createAccessToken(user)),
       },
     });
   } catch (error) {
@@ -224,7 +218,7 @@ async function getMe(req, res) {
 
     // 💡 Đồng bộ profile fields để Flutter dùng chung dữ liệu với /api/profile/me
     const [users] = await pool.query(
-      'SELECT id, name, email, avatar_url, role, is_banned, created_at, updated_at FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, name, email, phone_number, address, avatar_url, role, is_banned, created_at, updated_at FROM users WHERE id = ? LIMIT 1',
       [userId],
     );
 
@@ -246,7 +240,10 @@ async function getMe(req, res) {
     return res.json({
       success: true,
       message: 'Get profile successful',
-      data: users[0],
+      data: {
+        ...user,
+        current_address: user.address || null,
+      },
     });
   } catch (error) {
     console.error('🔴 Get profile error tổng:', error);
@@ -275,24 +272,25 @@ async function uploadAvatar(req, res) {
       console.log('[uploadAvatar] could not stringify req.file', e);
     }
 
-    const avatarUrl = `${req.protocol}://${req.headers.host}/uploads/avatars/${req.file.filename}`;
     const userId = Number(req.user?.sub);
-
-    console.log('[uploadAvatar] userId =', userId, 'avatarUrl =', avatarUrl);
-
-    // Check file exists on disk
-    try {
-      const savedPath = require('path').join(__dirname, '..', '..', 'uploads', 'avatars', req.file.filename);
-      const exists = require('fs').existsSync(savedPath);
-      console.log('[uploadAvatar] saved file exists?', exists, 'path=', savedPath);
-    } catch (e) {
-      console.log('[uploadAvatar] error checking saved file', e);
-    }
-
     if (!Number.isInteger(userId) || userId <= 0) {
       return res.status(401).json({ success: false, message: 'Unauthorized - Không tìm thấy thông tin user.' });
     }
 
+    const avatarUrl = req.file.buffer
+      ? await uploadImageBuffer(req.file.buffer, 'lacky/avatars')
+      : `${req.protocol}://${req.headers.host}/uploads/avatars/${req.file.filename}`;
+
+    if (!avatarUrl) {
+      return res.status(503).json({ success: false, message: 'Không thể tải ảnh đại diện lên Cloud lúc này' });
+    }
+
+    try {
+      const [oldRows] = await pool.query('SELECT avatar_url FROM users WHERE id = ?', [userId]);
+      if (oldRows.length > 0 && oldRows[0].avatar_url) {
+        await deleteCloudOrDiskFile(oldRows[0].avatar_url);
+      }
+    } catch (_) {}
     // 💡 ĐÃ SỬA: Đồng bộ cập nhật duy nhất vào trường avatar_url
     try {
       await pool.query(
@@ -333,11 +331,10 @@ async function forgotPassword(req, res) {
     }
 
     const [users] = await pool.query('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
-    // Luôn trả 200 để không lộ thông tin email tồn tại hay không
     if (users.length === 0) {
-      return res.json({
-        success: true,
-        message: 'Nếu email tồn tại, mã OTP sẽ được gửi đến.',
+      return res.status(404).json({
+        success: false,
+        message: 'Email này chưa được đăng ký tài khoản. Vui lòng kiểm tra lại.',
       });
     }
 
@@ -427,6 +424,41 @@ async function resetPassword(req, res) {
   }
 }
 
+// POST /api/auth/verify-reset-otp
+// Body: { email, otp_code }
+async function verifyResetOtp(req, res) {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const otpCode = String(req.body.otp_code || '').trim();
+
+    if (!email || !otpCode) {
+      return res.status(400).json({ success: false, message: 'Email và mã OTP là bắt buộc' });
+    }
+
+    const [users] = await pool.query('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+    if (users.length === 0) {
+      return res.status(400).json({ success: false, message: 'Email không tồn tại' });
+    }
+
+    const userId = users[0].id;
+
+    // Tìm OTP hợp lệ: chưa dùng, chưa hết hạn
+    const [otpRows] = await pool.query(
+      'SELECT id FROM password_reset_otps WHERE user_id = ? AND otp_code = ? AND used = 0 AND expires_at > NOW() LIMIT 1',
+      [userId, otpCode],
+    );
+
+    if (otpRows.length === 0) {
+      return res.status(400).json({ success: false, message: 'Mã OTP không đúng hoặc đã hết hạn' });
+    }
+
+    return res.json({ success: true, message: 'Mã OTP hợp lệ' });
+  } catch (error) {
+    console.error('verifyResetOtp error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+}
+
 // --- XUẤT CÁC HÀM RA NGOÀI (EXPORT) ---
 module.exports = {
   sendRegisterOtp,
@@ -435,5 +467,6 @@ module.exports = {
   getMe,
   uploadAvatar,
   forgotPassword,
+  verifyResetOtp,
   resetPassword,
 };

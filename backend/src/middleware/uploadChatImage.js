@@ -1,24 +1,27 @@
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
 
-const chatDir = path.join(__dirname, '..', '..', 'uploads', 'chat');
-if (!fs.existsSync(chatDir)) {
-  fs.mkdirSync(chatDir, { recursive: true });
-}
+// Đọc ảnh chat/báo cáo vào RAM buffer rồi đẩy thẳng lên Cloudinary (lacky/chat, lacky/reports)
+const storage = multer.memoryStorage();
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, chatDir),
-  filename: (_req, file, cb) => {
-    const timestamp = Date.now();
-    const extension = path.extname(file.originalname) || '.jpg';
-    cb(null, `chat-${timestamp}${extension}`);
-  },
-});
+const acceptedTypes = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'application/octet-stream',
+]);
+const acceptedExts = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic']);
 
 const fileFilter = (_req, file, cb) => {
-  const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-  cb(null, acceptedTypes.includes(file.mimetype));
+  const mime = String(file.mimetype || '').toLowerCase();
+  const ext = path.extname(String(file.originalname || '')).toLowerCase();
+  cb(null, acceptedTypes.has(mime) || acceptedExts.has(ext));
 };
 
-module.exports = multer({ storage, fileFilter });
+module.exports = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: 8 * 1024 * 1024 },
+});

@@ -1,4 +1,5 @@
 const { pool } = require('../config/db');
+const { uploadImageBuffer } = require('../utils/cloudinaryHelper');
 
 function normalizeUser(row) {
   return {
@@ -79,6 +80,7 @@ async function getConversations(req, res) {
          WHERE is_seen = 0 AND sender_id <> ?
          GROUP BY conversation_id
        ) unread_unseen ON unread_unseen.conversation_id = c.id
+       WHERE cm.cleared_at IS NULL OR (m.created_at IS NOT NULL AND m.created_at > cm.cleared_at)
        ORDER BY m.created_at DESC, c.created_at DESC;
       `,
       [currentUserId, currentUserId, currentUserId],
@@ -101,7 +103,7 @@ async function getMessages(req, res) {
     }
 
     const [members] = await pool.query(
-      'SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1',
+      'SELECT id, cleared_at FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1',
       [conversationId, currentUserId],
     );
 
@@ -109,11 +111,15 @@ async function getMessages(req, res) {
       return res.status(403).json({ success: false, message: 'Không có quyền truy cập cuộc trò chuyện này' });
     }
 
+    const clearedAt = members[0].cleared_at;
+    const clearedFilter = clearedAt ? 'AND m.created_at > ?' : '';
+    const queryParams = clearedAt ? [conversationId, clearedAt] : [conversationId];
+
     const [messages] = await pool.query(
       `SELECT m.*,
               u.name AS sender_name, u.avatar_url AS sender_avatar,
               p.image_url AS post_image_url,
-              p.caption AS post_caption,
+              p.title AS post_caption,
               p.user_id AS post_author_id,
               p.created_at AS post_created_at,
               pa.name AS post_author_name,
@@ -125,13 +131,13 @@ async function getMessages(req, res) {
               ru.name AS reply_sender_name
        FROM messages m
        JOIN users u ON u.id = m.sender_id
-       LEFT JOIN posts p ON p.id = m.shared_post_id
+       LEFT JOIN items p ON p.id = m.shared_post_id
        LEFT JOIN users pa ON pa.id = p.user_id
        LEFT JOIN messages r ON r.id = m.reply_to_id
        LEFT JOIN users ru ON ru.id = r.sender_id
-       WHERE m.conversation_id = ?
+       WHERE m.conversation_id = ? ${clearedFilter}
        ORDER BY m.created_at ASC`,
-      [conversationId],
+      queryParams,
     );
 
     return res.json({
@@ -224,7 +230,7 @@ async function sendMessage(req, res) {
     const [savedRows] = await pool.query(
       `SELECT m.*,
               p.image_url AS post_image_url,
-              p.caption AS post_caption,
+              p.title AS post_caption,
               p.user_id AS post_author_id,
               p.created_at AS post_created_at,
               pa.name AS post_author_name,
@@ -235,7 +241,7 @@ async function sendMessage(req, res) {
               r.is_deleted AS reply_is_deleted,
               ru.name AS reply_sender_name
        FROM messages m
-       LEFT JOIN posts p ON p.id = m.shared_post_id
+       LEFT JOIN items p ON p.id = m.shared_post_id
        LEFT JOIN users pa ON pa.id = p.user_id
        LEFT JOIN messages r ON r.id = m.reply_to_id
        LEFT JOIN users ru ON ru.id = r.sender_id
@@ -245,20 +251,32 @@ async function sendMessage(req, res) {
     const savedMessage = savedRows[0];
 
     const messagePayload = normalizeMessage(savedMessage, currentUserId);
-    const io = require('../utils/socket').getIO();
-    io.to(`conversation_${conversationId}`).emit('new_message', {
-      conversation_id: conversationId,
-      message: messagePayload,
-    });
-
-    if (recipientId && recipientId !== currentUserId) {
-      io.to(`user_${recipientId}`).emit('new_conversation', {
+    try {
+      const io = require('../utils/socket').getIO();
+      io.to(`conversation_${conversationId}`).emit('new_message', {
         conversation_id: conversationId,
-        sender_id: currentUserId,
+        message: messagePayload,
       });
+
+      if (recipientId && recipientId !== currentUserId) {
+        io.to(`user_${recipientId}`).emit('new_conversation', {
+          conversation_id: conversationId,
+          sender_id: currentUserId,
+        });
+      }
+    } catch (socketErr) {
+      console.warn('Socket emit error in sendMessage (non-fatal):', socketErr.message);
     }
 
-    return res.json({ success: true, message: 'Message sent', data: messagePayload });
+    return res.json({
+      success: true,
+      message: 'Message sent',
+      data: {
+        conversation_id: conversationId,
+        message: messagePayload,
+        ...messagePayload,
+      },
+    });
   } catch (error) {
     console.error('sendMessage error:', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });
@@ -289,11 +307,15 @@ async function deleteMessage(req, res) {
       [messageId]
     );
 
-    const io = require('../utils/socket').getIO();
-    io.to(`conversation_${msg.conversation_id}`).emit('message_deleted', {
-      conversation_id: msg.conversation_id,
-      message_id: messageId,
-    });
+    try {
+      const io = require('../utils/socket').getIO();
+      io.to(`conversation_${msg.conversation_id}`).emit('message_deleted', {
+        conversation_id: msg.conversation_id,
+        message_id: messageId,
+      });
+    } catch (socketErr) {
+      console.warn('Socket emit error in deleteMessage (non-fatal):', socketErr.message);
+    }
 
     return res.json({ success: true, message: 'Message deleted successfully' });
   } catch (error) {
@@ -325,8 +347,12 @@ async function markMessagesSeen(req, res) {
       [conversationId, currentUserId],
     );
 
-    const io = require('../utils/socket').getIO();
-    io.to(`conversation_${conversationId}`).emit('messages_seen', { conversation_id: conversationId, user_id: currentUserId });
+    try {
+      const io = require('../utils/socket').getIO();
+      io.to(`conversation_${conversationId}`).emit('messages_seen', { conversation_id: conversationId, user_id: currentUserId });
+    } catch (socketErr) {
+      console.warn('Socket emit error in markMessagesSeen (non-fatal):', socketErr.message);
+    }
 
     return res.json({ success: true, message: 'Đã đánh dấu đã xem' });
   } catch (error) {
@@ -341,7 +367,13 @@ async function uploadMessageImage(req, res) {
       return res.status(400).json({ success: false, message: 'Chưa có ảnh để tải lên' });
     }
 
-    const imageUrl = `${req.protocol}://${req.headers.host}/uploads/chat/${req.file.filename}`;
+    const imageUrl = req.file.buffer
+      ? await uploadImageBuffer(req.file.buffer, 'lacky/chat')
+      : `${req.protocol}://${req.headers.host}/uploads/chat/${req.file.filename}`;
+
+    if (!imageUrl) {
+      return res.status(503).json({ success: false, message: 'Không thể tải ảnh lên Cloud lúc này' });
+    }
     return res.json({ success: true, message: 'Ảnh đã tải lên', data: { image_url: imageUrl } });
   } catch (error) {
     console.error('uploadMessageImage error:', error);
@@ -375,6 +407,112 @@ async function searchUsers(req, res) {
   }
 }
 
+async function deleteConversation(req, res) {
+  try {
+    const currentUserId = Number(req.user?.sub);
+    const conversationId = Number(req.params.conversationId);
+
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      return res.status(400).json({ success: false, message: 'ID cuộc trò chuyện không hợp lệ' });
+    }
+
+    const [members] = await pool.query(
+      'SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1',
+      [conversationId, currentUserId],
+    );
+    if (members.length === 0) {
+      return res.status(403).json({ success: false, message: 'Không có quyền xóa cuộc trò chuyện này' });
+    }
+
+    // Xóa lịch sử cuộc trò chuyện về phía người dùng hiện tại (không ảnh hưởng đối phương)
+    await pool.query(
+      'UPDATE conversation_members SET cleared_at = NOW() WHERE conversation_id = ? AND user_id = ?',
+      [conversationId, currentUserId],
+    );
+    await pool.query(
+      'UPDATE messages SET is_seen = 1 WHERE conversation_id = ? AND sender_id <> ? AND is_seen = 0',
+      [conversationId, currentUserId],
+    );
+
+    return res.json({ success: true, message: 'Đã xóa cuộc trò chuyện thành công' });
+  } catch (error) {
+    console.error('deleteConversation error:', error);
+    return res.status(500).json({ success: false, message: 'Lỗi server khi xóa cuộc trò chuyện' });
+  }
+}
+
+async function reportConversation(req, res) {
+  try {
+    const currentUserId = Number(req.user?.sub);
+    const conversationId = Number(req.params.conversationId);
+    const rawReason = String(req.body?.reason || '').trim();
+    const detail = String(req.body?.detail || '').trim();
+    const partnerId = Number(req.body?.partner_id || 0);
+    const itemId = Number(req.body?.item_id || 0) || null;
+
+    if (!rawReason) {
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn hoặc nhập lý do báo cáo' });
+    }
+
+    let partnerName = '';
+    if (partnerId > 0) {
+      const [users] = await pool.query('SELECT name FROM users WHERE id = ? LIMIT 1', [partnerId]);
+      partnerName = users[0]?.name || '';
+    }
+
+    const targetLabel = partnerName
+      ? `${partnerName} (ID: ${partnerId})`
+      : (partnerId > 0 ? `User ID: ${partnerId}` : `Hội thoại #${conversationId}`);
+
+    const fullReason = detail
+      ? `[Báo cáo chat - ${targetLabel}] ${rawReason} | Chi tiết: ${detail}`
+      : `[Báo cáo chat - ${targetLabel}] ${rawReason}`;
+
+    let evidenceImageUrl = null;
+    if (req.file) {
+      evidenceImageUrl = req.file.buffer
+        ? await uploadImageBuffer(req.file.buffer, 'lacky/reports')
+        : `/uploads/chat/${req.file.filename}`;
+    }
+
+    let itemTitle = null;
+    let itemImageUrl = null;
+    if (itemId) {
+      const [itemRows] = await pool.query('SELECT title, image_url FROM items WHERE id = ? LIMIT 1', [itemId]);
+      itemTitle = itemRows[0]?.title || null;
+      itemImageUrl = itemRows[0]?.image_url || null;
+    }
+
+    const [reportResult] = await pool.query(
+      `INSERT INTO post_reports (item_id, post_id, user_id, reported_user_id, item_title, item_image_url, reason, evidence_image_url, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [itemId, itemId, currentUserId, partnerId > 0 ? partnerId : null, itemTitle, itemImageUrl, fullReason, evidenceImageUrl],
+    );
+
+    try {
+      const io = require('../utils/socket').getIO();
+      if (io) {
+        io.emit('admin_new_alert', {
+          id: reportResult.insertId,
+          type: 'report',
+          title: 'Báo cáo vi phạm mới',
+          body: fullReason.substring(0, 100),
+          created_at: new Date()
+        });
+      }
+    } catch (_) {}
+
+    return res.json({
+      success: true,
+      message: 'Đã gửi báo cáo thành công. Cảm ơn bạn đã góp phần bảo vệ cộng đồng!',
+      data: { evidence_image_url: evidenceImageUrl },
+    });
+  } catch (error) {
+    console.error('reportConversation error:', error);
+    return res.status(500).json({ success: false, message: 'Lỗi server khi gửi báo cáo' });
+  }
+}
+
 module.exports = {
   getConversations,
   getMessages,
@@ -383,4 +521,6 @@ module.exports = {
   uploadMessageImage,
   searchUsers,
   deleteMessage,
+  deleteConversation,
+  reportConversation,
 };

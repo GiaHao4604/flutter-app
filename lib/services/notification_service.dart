@@ -1,245 +1,386 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:intl/intl.dart';
-import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter_application_1/main.dart';
+import 'package:flutter_application_1/screens/chat_detail_screen.dart';
+import 'package:flutter_application_1/screens/transaction_status_screen.dart';
+import 'package:flutter_application_1/screens/notification_screen.dart';
+import 'package:flutter_application_1/services/notification_preferences_service.dart';
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
   NotificationService._internal();
 
-  final FlutterLocalNotificationsPlugin _flutterLocalNotificationsPlugin =
-      FlutterLocalNotificationsPlugin();
-
+  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+
+  // 1. Phân tách kênh và nhóm thông báo Chat
+  static const String _chatGroupKey = 'com.reconnect.chat.group';
+  static const int _chatSummaryId = 1000;
+  static final List<String> _recentChatLines = [];
+
+  // 2. Phân tách kênh và nhóm thông báo Tiến trình Trao tặng
+  static const String _progressGroupKey = 'com.reconnect.progress.group';
+  static const int _progressSummaryId = 2000;
+  static final List<String> _recentProgressLines = [];
+
+  // 3. Phân tách kênh và nhóm thông báo Nhắc hẹn 48h
+  static const String _reminderGroupKey = 'com.reconnect.reminders.group';
+  static const int _reminderSummaryId = 3000;
+  static final List<String> _recentReminderLines = [];
 
   Future<void> init() async {
     if (_initialized) return;
 
     const AndroidInitializationSettings initializationSettingsAndroid =
-        AndroidInitializationSettings('@drawable/ic_notification');
+        AndroidInitializationSettings('@mipmap/ic_launcher');
 
     const InitializationSettings initializationSettings =
-        InitializationSettings(android: initializationSettingsAndroid);
+        InitializationSettings(
+      android: initializationSettingsAndroid,
+    );
 
-    await _flutterLocalNotificationsPlugin.initialize(initializationSettings);
-    
-    await _flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
+    await _plugin.initialize(
+      initializationSettings,
+      onDidReceiveNotificationResponse: (NotificationResponse response) {
+        _handleNotificationTap(response.payload);
+      },
+    );
+
+    await _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
         ?.requestNotificationsPermission();
-        
+
     _initialized = true;
   }
 
-  Future<void> showWarningNotification(
-      String categoryName, int actual, int limit) async {
-    await init();
+  /// Xử lý điều hướng khi người dùng bấm vào bất kỳ thông báo nào trên màn hình khóa/thanh thông báo
+  static void _handleNotificationTap(String? payload) {
+    if (payload == null || payload.isEmpty) return;
 
-    final now = DateTime.now();
-    final todayKey = DateFormat('yyyy-MM-dd').format(now);
-    final prefs = await SharedPreferences.getInstance();
-    
-    // Check if we already notified for this category today
-    final notifKey = 'notified_${categoryName}_$todayKey';
-    if (prefs.getBool(notifKey) == true) {
-      return; // Already notified today
+    try {
+      final Map<String, dynamic> data = jsonDecode(payload);
+      final type = data['type']?.toString();
+
+      final navState = navigatorKey.currentState;
+      if (navState == null) return;
+
+      if (type == 'chat') {
+        final conversationId = int.tryParse(data['conversationId']?.toString() ?? '');
+        final recipientId = int.tryParse(data['recipientId']?.toString() ?? '') ?? 0;
+        final recipientName = data['recipientName']?.toString() ?? 'Người dùng';
+        final recipientAvatar = data['recipientAvatar']?.toString();
+        final currentUserId = int.tryParse(data['currentUserId']?.toString() ?? '') ?? 0;
+
+        navState.push(
+          MaterialPageRoute(
+            builder: (_) => ChatDetailScreen(
+              currentUserId: currentUserId,
+              conversationId: conversationId,
+              recipientId: recipientId,
+              recipientName: recipientName,
+              recipientAvatarUrl: recipientAvatar,
+            ),
+          ),
+        );
+      } else if (type == 'transaction') {
+        final transId = int.tryParse(data['transactionId']?.toString() ?? '') ?? 0;
+        if (transId > 0) {
+          navState.push(
+            MaterialPageRoute(
+              builder: (_) => TransactionStatusScreen(
+                transactionId: transId,
+              ),
+            ),
+          );
+        }
+      } else {
+        navState.push(
+          MaterialPageRoute(
+            builder: (_) => const NotificationScreen(),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[NotificationService] Lỗi parse payload: $e');
     }
-
-    final formatVnd = NumberFormat.decimalPattern('vi_VN');
-
-    final String title = '⚠️ Cảnh báo chi tiêu: $categoryName';
-    final String body = 'Hôm nay bạn đã tiêu ${formatVnd.format(actual)} đ, lố mức trung bình ${formatVnd.format(limit)} đ/ngày.';
-
-    final AndroidNotificationDetails androidPlatformChannelSpecifics =
-        AndroidNotificationDetails(
-      'budget_warnings',
-      'Cảnh báo ngân sách',
-      channelDescription: 'Thông báo khi chi tiêu vượt hạn mức',
-      importance: Importance.max,
-      priority: Priority.high,
-      icon: '@drawable/ic_notification',
-      styleInformation: BigTextStyleInformation(
-        body,
-        contentTitle: title,
-      ),
-      enableVibration: false,
-    );
-    final NotificationDetails platformChannelSpecifics =
-        NotificationDetails(android: androidPlatformChannelSpecifics);
-
-    await _flutterLocalNotificationsPlugin.show(
-      DateTime.now().millisecond,
-      title,
-      body,
-      platformChannelSpecifics,
-    );
-
-    await prefs.setBool(notifKey, true);
   }
 
-  Future<void> showSystemNotification(String title, String body) async {
-    await init();
-
-    final AndroidNotificationDetails androidPlatformChannelSpecifics =
-        AndroidNotificationDetails(
-      'system_notifications',
-      'Hộp thư hệ thống',
-      channelDescription: 'Thông báo từ hệ thống (vi phạm, cảnh báo,...)',
-      importance: Importance.max,
-      priority: Priority.high,
-      icon: '@drawable/ic_notification',
-      styleInformation: BigTextStyleInformation(
-        body,
-        contentTitle: title,
-      ),
-      enableVibration: true,
-    );
-    final NotificationDetails platformChannelSpecifics =
-        NotificationDetails(android: androidPlatformChannelSpecifics);
-
-    await _flutterLocalNotificationsPlugin.show(
-      DateTime.now().millisecond,
-      title,
-      body,
-      platformChannelSpecifics,
-    );
-  }
-
-  Future<void> showThresholdNotification(
-      String categoryName, int percentThreshold, int spent, int limit) async {
-    await init();
-
-    final now = DateTime.now();
-    final todayKey = DateFormat('yyyy-MM-dd').format(now);
-    final prefs = await SharedPreferences.getInstance();
-    
-    // Check if we already notified for this category and threshold today
-    final notifKey = 'notified_${percentThreshold}_${categoryName}_$todayKey';
-    if (prefs.getBool(notifKey) == true) {
-      return; // Already notified today
-    }
-
-    final formatVnd = NumberFormat.decimalPattern('vi_VN');
-    
-    String title = '';
-    String body = '';
-
-    if (percentThreshold >= 100) {
-      title = '🚨 Ngân sách $categoryName đã VƯỢT GIỚI HẠN!';
-      body = 'Bạn đã chi ${formatVnd.format(spent)} đ / ${formatVnd.format(limit)} đ. Hãy cẩn thận nhé!';
-    } else {
-      title = '⚠️ Ngân sách $categoryName sắp hết!';
-      body = 'Bạn đã dùng hết $percentThreshold% (${formatVnd.format(spent)} đ / ${formatVnd.format(limit)} đ).';
-    }
-
-    final AndroidNotificationDetails androidPlatformChannelSpecifics =
-        AndroidNotificationDetails(
-      'budget_threshold_warnings',
-      'Cảnh báo ngưỡng ngân sách',
-      channelDescription: 'Thông báo khi chi tiêu sắp hoặc đã vượt hạn mức tổng',
-      importance: Importance.max,
-      priority: Priority.high,
-      icon: '@drawable/ic_notification',
-      styleInformation: BigTextStyleInformation(
-        body,
-        contentTitle: title,
-      ),
-      enableVibration: true,
-      playSound: true,
-    );
-    final NotificationDetails platformChannelSpecifics =
-        NotificationDetails(android: androidPlatformChannelSpecifics);
-
-    await _flutterLocalNotificationsPlugin.show(
-      DateTime.now().millisecond,
-      title,
-      body,
-      platformChannelSpecifics,
-    );
-
-    await prefs.setBool(notifKey, true);
-  }
-
-  Future<void> scheduleDailyNotifications() async {
-    await init();
-
-    // 12:00 PM Notification
-    await _scheduleDailyNotification(
-      id: 1001,
-      hour: 12,
-      minute: 0,
-      title: 'An tâm chi tiêu',
-      body: 'Đặt hạn mức theo tuần và giao dịch cùng MoneyLife, giúp bạn kiểm soát chi tiêu hiệu quả hơn. Khám phá ngay',
-    );
-
-    // 17:00 PM Notification
-    await _scheduleDailyNotification(
-      id: 1002,
-      hour: 17,
-      minute: 0,
-      title: 'An tâm chi tiêu',
-      body: 'Đặt hạn mức theo tuần và giao dịch cùng MoneyLife, giúp bạn kiểm soát chi tiêu hiệu quả hơn. Khám phá ngay',
-    );
-
-    // --- ĐOẠN CODE TEST: Bắn thông báo sau 10 giây để kiểm tra ---
-    final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
-    await _flutterLocalNotificationsPlugin.zonedSchedule(
-      9999,
-      '[TEST] An tâm chi tiêu',
-      'Đây là thông báo test tự động hiện sau 10 giây. Tính năng 12h và 17h đã hoạt động tốt!',
-      now.add(const Duration(seconds: 10)),
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'test_channel',
-          'Kênh Test',
-          importance: Importance.max,
-          priority: Priority.high,
-          icon: '@drawable/ic_notification',
-        ),
-      ),
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-    );
-    // -------------------------------------------------------------
-  }
-
-  Future<void> _scheduleDailyNotification({
-    required int id,
-    required int hour,
-    required int minute,
+  /// 1. THÔNG BÁO TRAO TẶNG & TIẾN TRÌNH ĐỒ (Xếp chồng trong nhóm Tiến trình riêng)
+  Future<void> showGiveawayNotification({
     required String title,
     required String body,
+    int? transactionId,
+    int? currentUserId,
   }) async {
-    tz.TZDateTime scheduledDate = _nextInstanceOfTime(hour, minute);
+    if (!NotificationPreferencesService.isEnabledSync) return;
+    await init();
 
-    await _flutterLocalNotificationsPlugin.zonedSchedule(
+    final id = DateTime.now().millisecondsSinceEpoch.remainder(1000000) + 10;
+    final payload = jsonEncode({
+      'type': 'transaction',
+      'transactionId': transactionId,
+      'currentUserId': currentUserId,
+    });
+
+    final androidDetails = AndroidNotificationDetails(
+      'reconnect_giveaways',
+      '📦 Tiến trình & Trao tặng',
+      channelDescription: 'Thông báo về chốt tặng đồ, điểm hẹn lấy đồ và hoàn tất giao dịch',
+      importance: Importance.max,
+      priority: Priority.high,
+      groupKey: _progressGroupKey,
+      setAsGroupSummary: false,
+      styleInformation: BigTextStyleInformation(
+        body,
+        contentTitle: title,
+      ),
+    );
+
+    await _plugin.show(
       id,
       title,
       body,
-      scheduledDate,
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'daily_tips',
-          'Mẹo chi tiêu hàng ngày',
-          channelDescription: 'Thông báo nhắc nhở quản lý chi tiêu lúc 12h và 17h',
-          importance: Importance.max,
-          priority: Priority.high,
-          icon: '@drawable/ic_notification',
-        ),
+      NotificationDetails(android: androidDetails),
+      payload: payload,
+    );
+
+    await _updateProgressGroupSummary(title);
+  }
+
+  /// 2. THÔNG BÁO TIN NHẮN MỚI (Xếp chồng và phân biệt rõ từng người gửi)
+  Future<void> showMessageNotification({
+    required String senderName,
+    required String message,
+    int? conversationId,
+    int? senderId,
+    String? avatarUrl,
+    int? currentUserId,
+  }) async {
+    if (!NotificationPreferencesService.isEnabledSync) return;
+    await init();
+
+    // ID riêng biệt theo từng cuộc trò chuyện / người gửi để người A và người B không bị đè lên nhau
+    final notifId = (conversationId != null && conversationId > 0)
+        ? (conversationId + 10000)
+        : ((senderId != null && senderId > 0) ? (senderId + 20000) : (DateTime.now().millisecondsSinceEpoch.remainder(100000) + 20));
+
+    final title = '💬 $senderName';
+    final payload = jsonEncode({
+      'type': 'chat',
+      'conversationId': conversationId,
+      'recipientId': senderId,
+      'recipientName': senderName,
+      'recipientAvatar': avatarUrl,
+      'currentUserId': currentUserId,
+    });
+
+    final androidDetails = AndroidNotificationDetails(
+      'reconnect_messages',
+      '💬 Tin nhắn & Trò chuyện',
+      channelDescription: 'Thông báo tin nhắn xin đồ và trao đổi trong phòng chat',
+      importance: Importance.max,
+      priority: Priority.high,
+      groupKey: _chatGroupKey,
+      setAsGroupSummary: false,
+      styleInformation: BigTextStyleInformation(
+        message,
+        contentTitle: title,
+        summaryText: senderName,
       ),
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: DateTimeComponents.time,
+    );
+
+    await _plugin.show(
+      notifId,
+      title,
+      message,
+      NotificationDetails(android: androidDetails),
+      payload: payload,
+    );
+
+    await _updateChatGroupSummary('$senderName: $message');
+  }
+
+  /// 3. THÔNG BÁO NHẮC NHỞ HẾT HẠN GIỮ CHỖ 48H (Xếp chồng trong nhóm Nhắc hẹn)
+  Future<void> showReminderNotification({
+    required String title,
+    required String body,
+    int? transactionId,
+    int? currentUserId,
+  }) async {
+    if (!NotificationPreferencesService.isEnabledSync) return;
+    await init();
+
+    final id = DateTime.now().millisecondsSinceEpoch.remainder(1000000) + 30;
+    final payload = jsonEncode({
+      'type': 'transaction',
+      'transactionId': transactionId,
+      'currentUserId': currentUserId,
+    });
+
+    final androidDetails = AndroidNotificationDetails(
+      'reconnect_reminders',
+      '⏰ Nhắc nhở hẹn lấy đồ',
+      channelDescription: 'Nhắc nhở lịch hẹn lấy đồ và cập nhật giao dịch',
+      importance: Importance.max,
+      priority: Priority.high,
+      groupKey: _reminderGroupKey,
+      setAsGroupSummary: false,
+      styleInformation: BigTextStyleInformation(
+        body,
+        contentTitle: title,
+      ),
+    );
+
+    await _plugin.show(
+      id,
+      title,
+      body,
+      NotificationDetails(android: androidDetails),
+      payload: payload,
+    );
+
+    await _updateReminderGroupSummary(title);
+  }
+
+  /// 4. THÔNG BÁO TÙY CHỌN CHUNG (Custom Notification)
+  Future<void> showCustomNotification({
+    required String title,
+    required String body,
+    Map<String, dynamic>? payloadData,
+  }) async {
+    if (!NotificationPreferencesService.isEnabledSync) return;
+    await init();
+
+    final id = DateTime.now().millisecondsSinceEpoch.remainder(1000000) + 40;
+    final payload = payloadData != null ? jsonEncode(payloadData) : null;
+
+    final androidDetails = AndroidNotificationDetails(
+      'reconnect_general',
+      '🔔 Thông báo chung LắcKy',
+      channelDescription: 'Thông báo hệ thống và cộng đồng',
+      importance: Importance.max,
+      priority: Priority.high,
+      groupKey: _progressGroupKey,
+      setAsGroupSummary: false,
+      styleInformation: BigTextStyleInformation(
+        body,
+        contentTitle: title,
+      ),
+    );
+
+    await _plugin.show(
+      id,
+      title,
+      body,
+      NotificationDetails(android: androidDetails),
+      payload: payload,
+    );
+
+    await _updateProgressGroupSummary(title);
+  }
+
+  /// Cập nhật thẻ tóm tắt nhóm Chat (Chat Group Summary)
+  Future<void> _updateChatGroupSummary(String recentLine) async {
+    _recentChatLines.insert(0, recentLine);
+    if (_recentChatLines.length > 5) {
+      _recentChatLines.removeLast();
+    }
+
+    final inboxStyle = InboxStyleInformation(
+      _recentChatLines,
+      contentTitle: '💬 Tin nhắn (${_recentChatLines.length} tin mới)',
+      summaryText: 'LắcKy Chat',
+    );
+
+    final summaryDetails = AndroidNotificationDetails(
+      'reconnect_messages_summary',
+      'Tổng hợp tin nhắn',
+      channelDescription: 'Cụm thông báo tin nhắn trò chuyện',
+      importance: Importance.max,
+      priority: Priority.high,
+      groupKey: _chatGroupKey,
+      setAsGroupSummary: true,
+      styleInformation: inboxStyle,
+    );
+
+    await _plugin.show(
+      _chatSummaryId,
+      'LắcKy Chat',
+      'Bạn có ${_recentChatLines.length} tin nhắn mới',
+      NotificationDetails(android: summaryDetails),
+      payload: jsonEncode({'type': 'notification_center'}),
     );
   }
 
-  tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {
-    final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
-    tz.TZDateTime scheduledDate = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    if (scheduledDate.isBefore(now)) {
-      scheduledDate = scheduledDate.add(const Duration(days: 1));
+  /// Cập nhật thẻ tóm tắt nhóm Tiến trình Trao tặng (Progress Group Summary)
+  Future<void> _updateProgressGroupSummary(String recentLine) async {
+    _recentProgressLines.insert(0, recentLine);
+    if (_recentProgressLines.length > 5) {
+      _recentProgressLines.removeLast();
     }
-    return scheduledDate;
+
+    final inboxStyle = InboxStyleInformation(
+      _recentProgressLines,
+      contentTitle: '📦 Tiến trình (${_recentProgressLines.length} cập nhật mới)',
+      summaryText: 'LắcKy Trao tặng',
+    );
+
+    final summaryDetails = AndroidNotificationDetails(
+      'reconnect_progress_summary',
+      'Tổng hợp tiến trình trao tặng',
+      channelDescription: 'Cụm thông báo tiến trình giao dịch và trao nhận',
+      importance: Importance.max,
+      priority: Priority.high,
+      groupKey: _progressGroupKey,
+      setAsGroupSummary: true,
+      styleInformation: inboxStyle,
+    );
+
+    await _plugin.show(
+      _progressSummaryId,
+      'LắcKy Trao tặng',
+      'Có ${_recentProgressLines.length} cập nhật giao dịch mới',
+      NotificationDetails(android: summaryDetails),
+      payload: jsonEncode({'type': 'notification_center'}),
+    );
+  }
+
+  /// Cập nhật thẻ tóm tắt nhóm Nhắc hẹn 48h
+  Future<void> _updateReminderGroupSummary(String recentLine) async {
+    _recentReminderLines.insert(0, recentLine);
+    if (_recentReminderLines.length > 5) {
+      _recentReminderLines.removeLast();
+    }
+
+    final inboxStyle = InboxStyleInformation(
+      _recentReminderLines,
+      contentTitle: '⏰ Nhắc hẹn lấy đồ (${_recentReminderLines.length} nhắc nhở)',
+      summaryText: 'LắcKy Hẹn lấy đồ',
+    );
+
+    final summaryDetails = AndroidNotificationDetails(
+      'reconnect_reminders_summary',
+      'Tổng hợp nhắc hẹn',
+      channelDescription: 'Cụm thông báo nhắc nhở hẹn lấy đồ',
+      importance: Importance.max,
+      priority: Priority.high,
+      groupKey: _reminderGroupKey,
+      setAsGroupSummary: true,
+      styleInformation: inboxStyle,
+    );
+
+    await _plugin.show(
+      _reminderSummaryId,
+      'LắcKy Nhắc hẹn',
+      'Bạn có ${_recentReminderLines.length} nhắc hẹn cần lưu ý',
+      NotificationDetails(android: summaryDetails),
+      payload: jsonEncode({'type': 'notification_center'}),
+    );
+  }
+
+  Future<void> scheduleDailyNotifications() async {
+    // Có thể bổ sung lịch nhắc nhở định kỳ nếu cần
   }
 }

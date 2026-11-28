@@ -167,6 +167,11 @@ class SocketService {
     });
   }
 
+  Future<void> checkPresence(int userId) async {
+    await connect();
+    _socket?.emit('check_presence', {'userId': userId});
+  }
+
   void dispose() {
     _newMessageController.close();
     _typingController.close();

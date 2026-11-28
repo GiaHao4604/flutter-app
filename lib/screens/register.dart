@@ -66,8 +66,11 @@ class _RegisterState extends State<Register> {
       _isSubmitting = true;
     });
 
-    // 1. Gọi API gửi mã OTP trước
-    final otpResult = await _authApiService.sendRegisterOtp(email: email);
+    final result = await _authApiService.register(
+      name: name,
+      email: email,
+      password: password,
+    );
 
     if (!mounted) return;
 
@@ -75,168 +78,37 @@ class _RegisterState extends State<Register> {
       _isSubmitting = false;
     });
 
-    if (otpResult.success) {
-      // 2. Mở BottomSheet để nhập OTP nếu gửi thành công
-      _showOtpSheet();
+    if (result.success) {
+      final token = (result.data?['token'] as String?)?.trim() ?? '';
+      var dialogMessage = result.message;
+      if (token.isNotEmpty) {
+        await _sessionService.saveToken(token);
+        final meResult = await _authApiService.getMe(token: token);
+        if (meResult.success) {
+          final returnedName = (meResult.data?['name'] as String?)?.trim() ?? '';
+          final returnedEmail = (meResult.data?['email'] as String?)?.trim() ?? '';
+          if (returnedEmail.isNotEmpty) {
+            await _sessionService.saveCurrentUserEmail(returnedEmail);
+          }
+          if (returnedName.isNotEmpty) {
+            dialogMessage = 'Đăng ký thành công. Xin chào $returnedName';
+          }
+        }
+      }
+
+      if (mounted) {
+        _showRegisterResult(
+          success: true,
+          message: dialogMessage,
+          role: (result.data?['role'] as String?)?.trim() ?? 'user',
+        );
+      }
     } else {
-      // 3. Hiển thị lỗi nếu gửi OTP thất bại
       _showRegisterResult(
-        success: false, 
-        message: otpResult.message,
+        success: false,
+        message: result.message,
       );
     }
-  }
-
-  void _showOtpSheet() {
-    final TextEditingController otpController = TextEditingController();
-    bool isVerifying = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-              ),
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(24),
-                    topRight: Radius.circular(24),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEBEBEB),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Xác thực Email',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.black,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Mã OTP (6 số) đã được gửi đến hòm thư:\n${_emailController.text}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Color(0xFF8C8C8C),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    _buildInputField(
-                      controller: otpController,
-                      hintText: 'Nhập mã OTP',
-                      keyboardType: TextInputType.number,
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: FilledButton(
-                        onPressed: isVerifying
-                            ? null
-                            : () async {
-                                final otp = otpController.text.trim();
-                                if (otp.isEmpty) return;
-
-                                setSheetState(() => isVerifying = true);
-
-                                final result = await _authApiService.register(
-                                  name: _nameController.text.trim(),
-                                  email: _emailController.text.trim(),
-                                  password: _passwordController.text,
-                                  otpCode: otp,
-                                );
-
-                                setSheetState(() => isVerifying = false);
-
-                                if (result.success) {
-                                  if (sheetContext.mounted) {
-                                    Navigator.pop(sheetContext); // Đóng BottomSheet
-                                  }
-                                  
-                                  // Xử lý lưu session
-                                  final token = (result.data?['token'] as String?)?.trim() ?? '';
-                                  var dialogMessage = result.message;
-                                  if (token.isNotEmpty) {
-                                    await _sessionService.saveToken(token);
-                                    final meResult = await _authApiService.getMe(token: token);
-                                    if (meResult.success) {
-                                      final returnedName = (meResult.data?['name'] as String?)?.trim() ?? '';
-                                      final returnedEmail = (meResult.data?['email'] as String?)?.trim() ?? '';
-                                      if (returnedEmail.isNotEmpty) {
-                                        await _sessionService.saveCurrentUserEmail(returnedEmail);
-                                      }
-                                      if (returnedName.isNotEmpty) {
-                                        dialogMessage = 'Đăng ký thành công. Xin chào $returnedName';
-                                      }
-                                    }
-                                  }
-
-                                  if (mounted) {
-                                    _showRegisterResult(
-                                      success: true, 
-                                      message: dialogMessage, 
-                                      role: (result.data?['role'] as String?)?.trim() ?? 'user'
-                                    );
-                                  }
-                                } else {
-                                  // Hiển thị lỗi OTP sai
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(result.message),
-                                        backgroundColor: const Color(0xFFFF3B3B),
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.black,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: Text(
-                          isVerifying ? 'Đang kiểm tra...' : 'Xác nhận & Đăng ký',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   Future<void> _showRegisterResult({required bool success, String? message, String role = 'user'}) {
@@ -266,16 +138,16 @@ class _RegisterState extends State<Register> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 46,
-                  height: 46,
-                  decoration: const BoxDecoration(
-                    color: Colors.black,
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: success ? const Color(0xFF0F766E) : const Color(0xFFEF4444),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    success ? Icons.check : Icons.error_outline,
+                    success ? Icons.check_rounded : Icons.priority_high_rounded,
                     color: Colors.white,
-                    size: 24,
+                    size: 26,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -314,12 +186,11 @@ class _RegisterState extends State<Register> {
                       }
                     },
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
+                      backgroundColor: const Color(0xFF0F766E),
+                      foregroundColor: Colors.white,
                       padding: EdgeInsets.zero,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: Colors.black, width: 1.5),
                       ),
                     ),
                     child: Text(
@@ -344,71 +215,80 @@ class _RegisterState extends State<Register> {
     final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight,
-                ),
-                child: IntrinsicHeight(
-                  child: Column(
-                    children: [
-                      // Phần Đen
-                      SizedBox(
-                        height: size.height * 0.15, // Thu nhỏ phần đen lại một chút
-                        child: _buildTopBlackSection(),
-                      ),
-                      
-                      // Phần Trắng (Form)
-                      Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.only(
-                              topRight: Radius.circular(80), // Bo tròn bên phải theo mẫu ảnh
+      backgroundColor: const Color(0xFF0F766E),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF0F766E), Color(0xFF14B8A6)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight,
+                  ),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      children: [
+                        // Header thương hiệu LắcKy
+                        SizedBox(
+                          height: size.height * 0.18,
+                          child: _buildTopBrandSection(),
+                        ),
+                        
+                        // Khối Form trắng
+                        Expanded(
+                          child: Container(
+                            width: double.infinity,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.only(
+                                topRight: Radius.circular(60),
+                              ),
                             ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 28.0),
-                            child: Column(
-                              children: [
-                                _buildFormSection(),
-                                const Spacer(),
-                                _buildBottomLogin(),
-                                const SizedBox(height: 48), // Tăng khoảng trống đáy
-                              ],
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 28.0),
+                              child: Column(
+                                children: [
+                                  _buildFormSection(),
+                                  const Spacer(),
+                                  _buildBottomLogin(),
+                                  const SizedBox(height: 42),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildTopBlackSection() {
+  Widget _buildTopBrandSection() {
     return Padding(
-      padding: const EdgeInsets.only(left: 32.0, right: 32.0, top: 20.0),
+      padding: const EdgeInsets.symmetric(horizontal: 32.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            'MoneyLife',
+            'LắcKy',
             style: GoogleFonts.outfit(
               color: Colors.white,
-              fontSize: 36,
+              fontSize: 34,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.2,
             ),
@@ -423,13 +303,13 @@ class _RegisterState extends State<Register> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 24),
-        const Center(
+        Center(
           child: Text(
-            'Đăng ký',
-            style: TextStyle(
-              fontSize: 32,
+            'Đăng ký tài khoản',
+            style: GoogleFonts.beVietnamPro(
+              fontSize: 26,
               fontWeight: FontWeight.w900,
-              color: Colors.black,
+              color: const Color(0xFF0F766E),
             ),
           ),
         ),
@@ -533,25 +413,47 @@ class _RegisterState extends State<Register> {
         if (_showValidation && _confirmPasswordError != null) _buildErrorText(_confirmPasswordError!),
         
         const SizedBox(height: 32),
-        SizedBox(
+        Container(
           width: double.infinity,
-          height: 52,
-          child: FilledButton(
+          height: 50,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF0F766E), Color(0xFF10B981)],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F766E).withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ElevatedButton(
             onPressed: _isSubmitting ? null : _onRegisterPressed,
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.black,
-              foregroundColor: Colors.white,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              shadowColor: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
             ),
-            child: Text(
-              _isSubmitting ? 'Đang xử lý...' : 'Đăng ký',
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+            child: _isSubmitting
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                  )
+                : Text(
+                    'Đăng ký tài khoản',
+                    style: GoogleFonts.beVietnamPro(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
           ),
         ),
       ],
@@ -572,10 +474,10 @@ class _RegisterState extends State<Register> {
         ),
         GestureDetector(
           onTap: () => Navigator.pushReplacementNamed(context, '/login'),
-          child: const Text(
-            'Đăng nhập',
-            style: TextStyle(
-              color: Colors.black,
+          child: Text(
+            'Đăng nhập ngay',
+            style: GoogleFonts.beVietnamPro(
+              color: const Color(0xFF0F766E),
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -593,36 +495,36 @@ class _RegisterState extends State<Register> {
     TextInputType? keyboardType,
     bool hasError = false,
   }) {
-    final borderColor = hasError ? const Color(0xFFFF3B3B) : const Color(0xFFEBEBEB);
+    final borderColor = hasError ? const Color(0xFFFF3B3B) : const Color(0xFFE2E8F0);
 
     return TextField(
       controller: controller,
       obscureText: obscureText,
       keyboardType: keyboardType,
-      style: const TextStyle(
-        fontSize: 15,
+      style: GoogleFonts.beVietnamPro(
+        fontSize: 14.5,
         fontWeight: FontWeight.w500,
-        color: Colors.black,
+        color: const Color(0xFF0F172A),
       ),
       decoration: InputDecoration(
         isDense: true,
         hintText: hintText,
-        hintStyle: const TextStyle(
-          color: Color(0xFF9E9E9E),
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
+        hintStyle: GoogleFonts.beVietnamPro(
+          color: const Color(0xFF94A3B8),
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
         ),
         filled: true,
-        fillColor: const Color(0xFFFFFFFF),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        fillColor: const Color(0xFFF8FAFC),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
         suffixIcon: suffix,
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: borderColor, width: 1.5),
+          borderSide: BorderSide(color: borderColor, width: 1.2),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.black, width: 1.5),
+          borderSide: const BorderSide(color: Color(0xFF0F766E), width: 1.8),
         ),
       ),
     );

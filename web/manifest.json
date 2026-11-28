@@ -1,11 +1,11 @@
 {
-    "name": "flutter_application_1",
-    "short_name": "flutter_application_1",
+    "name": "LắcKy",
+    "short_name": "LắcKy",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "LắcKy - Nền tảng chia sẻ đồ dùng cũ",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -2,6 +2,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { pool } = require('../config/db');
+const { deleteDiskFile } = require('../utils/fileHelper');
+const { uploadImageBuffer, deleteCloudOrDiskFile } = require('../utils/cloudinaryHelper');
+const { recordAuditLog } = require('../utils/auditLogger');
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -44,6 +47,9 @@ function normalizeUserRow(req, row) {
     id: row.id,
     name: row.name,
     email: row.email,
+    phone_number: row.phone_number || null,
+    address: row.address || null,
+    current_address: row.address || null,
     avatar_url: getMediaUrl(req, row.avatar_url) || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -58,7 +64,7 @@ async function getMyProfile(req, res) {
     }
 
     const [rows] = await pool.query(
-      'SELECT id, name, email, avatar_url, created_at, updated_at FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, name, email, phone_number, address, avatar_url, created_at, updated_at FROM users WHERE id = ? LIMIT 1',
       [userId],
     );
 
@@ -104,31 +110,61 @@ async function updateMyProfile(req, res) {
     }
 
     const name = req.body.name != null ? String(req.body.name).trim() : undefined;
+    const phone = req.body.phone_number !== undefined
+      ? req.body.phone_number
+      : (req.body.phoneNumber !== undefined ? req.body.phoneNumber : req.body.phone);
+
+    const address = req.body.address !== undefined
+      ? req.body.address
+      : (req.body.current_address !== undefined ? req.body.current_address : req.body.currentAddress);
+
     const updates = [];
     const values = [];
 
     if (name !== undefined) {
       if (!name) {
-        return res.status(400).json({ success: false, message: 'Name cannot be empty' });
+        return res.status(400).json({ success: false, message: 'Tên không được để trống' });
       }
       if (name.length > 100) {
-        return res.status(400).json({ success: false, message: 'Name is too long' });
+        return res.status(400).json({ success: false, message: 'Tên quá dài' });
       }
       updates.push('name = ?');
       values.push(name);
     }
 
+    if (phone !== undefined) {
+      const trimmedPhone = phone != null ? String(phone).trim() : '';
+      if (trimmedPhone.length > 50) {
+        return res.status(400).json({ success: false, message: 'Số điện thoại không hợp lệ' });
+      }
+      updates.push('phone_number = ?');
+      values.push(trimmedPhone || null);
+    }
+
+    if (address !== undefined) {
+      const trimmedAddress = address != null ? String(address).trim() : '';
+      if (trimmedAddress.length > 255) {
+        return res.status(400).json({ success: false, message: 'Địa chỉ quá dài (tối đa 255 ký tự)' });
+      }
+      updates.push('address = ?');
+      values.push(trimmedAddress || null);
+    }
+
     if (!updates.length) {
-      return res.status(400).json({ success: false, message: 'No fields to update' });
+      return res.status(400).json({ success: false, message: 'Không có thông tin nào cần cập nhật' });
     }
 
     values.push(userId);
     await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, values);
 
     const [rows] = await pool.query(
-      'SELECT id, name, email, avatar_url, created_at, updated_at FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, name, email, phone_number, address, permanent_address, avatar_url, created_at, updated_at FROM users WHERE id = ? LIMIT 1',
       [userId],
     );
+
+    if (req.user?.role === 'admin' || req.user?.role === 'director_admin') {
+      await recordAuditLog(req, 'Cập nhật hồ sơ Admin', 'auth', userId, `Cập nhật thông tin cá nhân (${rows[0]?.name || ''})`);
+    }
 
     return res.json({ success: true, message: 'Profile updated successfully', data: normalizeUserRow(req, rows[0]) });
   } catch (error) {
@@ -148,13 +184,21 @@ async function updateMyAvatar(req, res) {
       return res.status(400).json({ success: false, message: 'Please choose an image file' });
     }
 
-    const avatarUrl = `${req.protocol}://${req.headers.host}/uploads/avatars/${req.file.filename}`;
-    const savedPath = path.join(__dirname, '..', '..', 'uploads', 'avatars', req.file.filename);
+    const avatarUrl = req.file.buffer
+      ? await uploadImageBuffer(req.file.buffer, 'lacky/avatars')
+      : `${req.protocol}://${req.headers.host}/uploads/avatars/${req.file.filename}`;
 
-    if (!fs.existsSync(savedPath)) {
-      return res.status(500).json({ success: false, message: 'Avatar file was not saved correctly' });
+    if (!avatarUrl) {
+      return res.status(503).json({ success: false, message: 'Không thể tải ảnh đại diện lên Cloud lúc này' });
     }
 
+    // 1. Tìm và xóa file avatar cũ (trên Cloudinary hoặc ổ cứng)
+    const [oldRows] = await pool.query('SELECT avatar_url FROM users WHERE id = ?', [userId]);
+    if (oldRows.length > 0 && oldRows[0].avatar_url) {
+      await deleteCloudOrDiskFile(oldRows[0].avatar_url);
+    }
+
+    // 2. Cập nhật đường dẫn avatar mới
     await pool.query('UPDATE users SET avatar_url = ? WHERE id = ?', [avatarUrl, userId]);
 
     const [rows] = await pool.query(
@@ -214,6 +258,10 @@ async function updateMyPassword(req, res) {
     const nextPasswordHash = hashPassword(newPassword);
     await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [nextPasswordHash, userId]);
 
+    if (req.user?.role === 'admin' || req.user?.role === 'director_admin') {
+      await recordAuditLog(req, 'Đổi mật khẩu Admin', 'auth', userId, 'Thay đổi mật khẩu đăng nhập cổng quản trị');
+    }
+
     return res.json({
       success: true,
       message: 'Đổi mật khẩu thành công',
@@ -228,6 +276,5 @@ module.exports = {
   getMyProfile,
   getProfileById,
   updateMyProfile,
-  updateMyAvatar,
   updateMyPassword,
 };

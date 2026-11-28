@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/models/chat_models.dart';
 import 'package:flutter_application_1/screens/chat_detail_screen.dart';
+import 'package:flutter_application_1/services/auth_api_service.dart';
+import 'package:flutter_application_1/services/auth_session_service.dart';
 import 'package:flutter_application_1/services/chat_api_service.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -22,6 +24,7 @@ class _ChatListScreenState extends State<ChatListScreen> with AutomaticKeepAlive
   List<ChatConversation> _conversations = [];
   bool _isLoading = true;
   String? _error;
+  int? _resolvedUserId;
 
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _searchResults = [];
@@ -40,17 +43,34 @@ class _ChatListScreenState extends State<ChatListScreen> with AutomaticKeepAlive
     if (localDt.year == now.year && localDt.month == now.month && localDt.day == now.day) {
       return '$hours:$minutes';
     } else {
-      return '$hours:$minutes, ${localDt.day} THG ${localDt.month}';
+      return '$hours:$minutes • ${localDt.day}/${localDt.month}';
     }
   }
 
   @override
   void initState() {
     super.initState();
-    _loadConversations();
+    _resolvedUserId = widget.currentUserId > 0 ? widget.currentUserId : null;
+    _initUserIdAndLoad();
+  }
+
+  Future<void> _initUserIdAndLoad() async {
+    if (_resolvedUserId == null || _resolvedUserId == 0) {
+      try {
+        final token = await AuthSessionService().getToken();
+        if (token != null && token.isNotEmpty) {
+          final me = await AuthApiService().getMe(token: token);
+          if (mounted && me.success && me.data != null) {
+            _resolvedUserId = int.tryParse(me.data?['id']?.toString() ?? '');
+          }
+        }
+      } catch (_) {}
+    }
+    await _loadConversations();
   }
 
   Future<void> _loadConversations() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -83,10 +103,13 @@ class _ChatListScreenState extends State<ChatListScreen> with AutomaticKeepAlive
   }
 
   void _openConversation(ChatConversation conversation) {
+    final effectiveUserId = _resolvedUserId ?? widget.currentUserId;
+    if (effectiveUserId == 0) return;
+
     Navigator.of(context)
         .push(MaterialPageRoute(
           builder: (_) => ChatDetailScreen(
-            currentUserId: widget.currentUserId,
+            currentUserId: effectiveUserId,
             conversationId: conversation.conversationId,
             recipientId: conversation.partner.id,
             recipientName: conversation.partner.name,
@@ -94,26 +117,6 @@ class _ChatListScreenState extends State<ChatListScreen> with AutomaticKeepAlive
           ),
         ))
         .then((_) => _loadConversations());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return Scaffold(
-      backgroundColor: const Color(0xFF080808),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          child: Column(
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 18),
-              Expanded(child: _buildBody()),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _doSearch(String query) async {
@@ -139,53 +142,14 @@ class _ChatListScreenState extends State<ChatListScreen> with AutomaticKeepAlive
     });
   }
 
-  Widget _buildHeader() {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
-              onPressed: widget.onBack,
-            ),
-            Text(
-              'Chat - MoneyLife',
-              style: GoogleFonts.outfit(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _searchController,
-          style: GoogleFonts.manrope(color: Colors.white),
-          decoration: InputDecoration(
-            hintText: 'Tìm kiếm theo tên...',
-            hintStyle: GoogleFonts.manrope(color: Colors.white38),
-            prefixIcon: const Icon(Icons.search, color: Colors.white54),
-            filled: true,
-            fillColor: const Color(0xFF1B1B1B),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(24),
-              borderSide: BorderSide.none,
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          ),
-          onChanged: (val) => _doSearch(val),
-        ),
-      ],
-    );
-  }
-
   void _openNewConversation(int recipientId, String recipientName, String? avatarUrl) {
+    final effectiveUserId = _resolvedUserId ?? widget.currentUserId;
+    if (effectiveUserId == 0) return;
+
     Navigator.of(context)
         .push(MaterialPageRoute(
           builder: (_) => ChatDetailScreen(
-            currentUserId: widget.currentUserId,
+            currentUserId: effectiveUserId,
             conversationId: null,
             recipientId: recipientId,
             recipientName: recipientName,
@@ -195,186 +159,356 @@ class _ChatListScreenState extends State<ChatListScreen> with AutomaticKeepAlive
         .then((_) => _loadConversations());
   }
 
+  Widget _buildHeader() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            if (widget.onBack != null)
+              IconButton(
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.black87),
+                onPressed: widget.onBack,
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Tin nhắn',
+                    style: GoogleFonts.beVietnamPro(
+                      color: Colors.black87,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Trò chuyện & hẹn nhận đồ LắcKy',
+                    style: GoogleFonts.beVietnamPro(
+                      color: Colors.grey.shade600,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _searchController,
+          style: GoogleFonts.beVietnamPro(color: Colors.black87, fontSize: 14),
+          decoration: InputDecoration(
+            hintText: 'Tìm kiếm người dùng hoặc người cho đồ...',
+            hintStyle: GoogleFonts.beVietnamPro(color: Colors.black38, fontSize: 13.5),
+            prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF0F766E), size: 22),
+            suffixIcon: _searchController.text.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear_rounded, size: 18, color: Colors.grey),
+                    onPressed: () {
+                      _searchController.clear();
+                      _doSearch('');
+                    },
+                  )
+                : null,
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide(color: Colors.grey.shade200),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide(color: Colors.grey.shade200),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: const BorderSide(color: Color(0xFF0F766E), width: 1.5),
+            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          ),
+          onChanged: (val) => _doSearch(val),
+        ),
+      ],
+    );
+  }
 
   Widget _buildBody() {
     if (_searchController.text.trim().isNotEmpty) {
       if (_isSearchingUsers) {
-        return const Center(child: CircularProgressIndicator(color: Colors.white));
+        return const Center(child: CircularProgressIndicator(color: Color(0xFF0F766E)));
       }
       if (_searchResults.isEmpty) {
-         return Center(
-            child: Text(
-              'Không tìm thấy kết quả',
-              style: GoogleFonts.manrope(color: Colors.white38),
-            ),
-          );
+        return Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.person_search_rounded, size: 54, color: Colors.grey.shade300),
+              const SizedBox(height: 10),
+              Text(
+                'Không tìm thấy người dùng phù hợp',
+                style: GoogleFonts.beVietnamPro(color: Colors.grey.shade600, fontSize: 13.5),
+              ),
+            ],
+          ),
+        );
       }
-      return ListView.builder(
+      return ListView.separated(
         itemCount: _searchResults.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (_, i) {
           final user = _searchResults[i];
           final userId = int.tryParse(user['id']?.toString() ?? '') ?? 0;
           final name = user['name']?.toString() ?? 'Người dùng';
           final avatarUrl = user['avatar_url']?.toString();
-          return ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            leading: CircleAvatar(
-              radius: 22,
-              backgroundColor: const Color(0xFF222222),
-              backgroundImage: avatarUrl != null ? NetworkImage(avatarUrl) : null,
-              child: avatarUrl == null
-                  ? Text(
-                      name.isNotEmpty ? name[0].toUpperCase() : 'U',
-                      style: GoogleFonts.manrope(color: Colors.white, fontWeight: FontWeight.w700),
-                    )
-                  : null,
+          return Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.grey.shade200),
             ),
-            title: Text(name, style: GoogleFonts.manrope(color: Colors.white, fontWeight: FontWeight.w600)),
-            onTap: () {
-              FocusScope.of(context).unfocus();
-              _searchController.clear();
-              _openNewConversation(userId, name, avatarUrl);
-            },
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              leading: CircleAvatar(
+                radius: 22,
+                backgroundColor: const Color(0xFFE6F4EA),
+                backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
+                child: avatarUrl == null || avatarUrl.isEmpty
+                    ? Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                        style: GoogleFonts.beVietnamPro(color: const Color(0xFF0F766E), fontWeight: FontWeight.bold),
+                      )
+                    : null,
+              ),
+              title: Text(name, style: GoogleFonts.beVietnamPro(color: Colors.black87, fontWeight: FontWeight.w600, fontSize: 14.5)),
+              trailing: const Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF0F766E), size: 20),
+              onTap: () {
+                FocusScope.of(context).unfocus();
+                _searchController.clear();
+                _openNewConversation(userId, name, avatarUrl);
+              },
+            ),
           );
         },
       );
     }
 
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Colors.white));
+      return const Center(child: CircularProgressIndicator(color: Color(0xFF0F766E)));
     }
 
     if (_error != null) {
       return Center(
-        child: Text(
-          _error!,
-          style: GoogleFonts.manrope(color: Colors.white70),
-          textAlign: TextAlign.center,
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.wifi_off_rounded, size: 48, color: Colors.grey.shade400),
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: GoogleFonts.beVietnamPro(color: Colors.grey.shade700, fontSize: 13.5),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                onPressed: _loadConversations,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text('Thử lại', style: GoogleFonts.beVietnamPro(fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0F766E),
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     if (_conversations.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.chat_bubble_outline, size: 64, color: Colors.white24),
-            const SizedBox(height: 12),
-            Text(
-              'Chưa có cuộc trò chuyện nào.\nNhấn vào một cuộc trò chuyện để bắt đầu.',
-              style: GoogleFonts.manrope(color: Colors.white60),
-              textAlign: TextAlign.center,
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(32.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFE6F4EA),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.chat_bubble_outline_rounded, size: 36, color: Color(0xFF0F766E)),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Chưa có cuộc trò chuyện nào',
+                style: GoogleFonts.beVietnamPro(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Khi bạn bấm "Gửi yêu cầu nhận" trên bất kỳ món đồ nào, cuộc trò chuyện và tiến trình giao dịch sẽ xuất hiện tại đây.',
+                style: GoogleFonts.beVietnamPro(color: Colors.grey.shade600, fontSize: 13, height: 1.4),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    return ListView.separated(
-      itemCount: _conversations.length,
-      separatorBuilder: (context, _) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final conversation = _conversations[index];
-        return GestureDetector(
-          onTap: () => _openConversation(conversation),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF111111),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 26,
-                  backgroundColor: const Color(0xFF222222),
-                  backgroundImage: conversation.partner.avatarUrl != null
-                      ? NetworkImage(conversation.partner.avatarUrl!)
-                      : null,
-                  child: conversation.partner.avatarUrl == null
-                      ? Text(
-                          conversation.partner.name.isEmpty
-                              ? 'U'
-                              : conversation.partner.name[0].toUpperCase(),
-                          style: GoogleFonts.manrope(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        )
-                      : null,
+    return RefreshIndicator(
+      color: const Color(0xFF0F766E),
+      onRefresh: _loadConversations,
+      child: ListView.separated(
+        itemCount: _conversations.length,
+        separatorBuilder: (context, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final conversation = _conversations[index];
+          final hasUnread = conversation.unreadCount > 0;
+
+          return InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => _openConversation(conversation),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: hasUnread ? const Color(0xFFF0FDF4) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: hasUnread ? const Color(0xFF86EFAC) : Colors.grey.shade200,
+                  width: hasUnread ? 1.2 : 1.0,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              conversation.partner.name,
-                              style: GoogleFonts.manrope(
-                                color: Colors.white,
-                                fontWeight: conversation.unreadCount > 0 ? FontWeight.w800 : FontWeight.w700,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _formatDate(conversation.lastMessageTime),
-                            style: GoogleFonts.manrope(
-                              color: Colors.white54,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        conversation.lastMessage,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.manrope(
-                          color: conversation.unreadCount > 0 ? Colors.white : const Color(0xA3FFFFFF),
-                          fontWeight: conversation.unreadCount > 0 ? FontWeight.w700 : FontWeight.w400,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.03),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (conversation.unreadCount > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFC700),
-                          borderRadius: BorderRadius.circular(12),
+                ],
+              ),
+              child: Row(
+                children: [
+                  // Avatar
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: const Color(0xFFE6F4EA),
+                    backgroundImage: conversation.partner.avatarUrl != null && conversation.partner.avatarUrl!.isNotEmpty
+                        ? NetworkImage(conversation.partner.avatarUrl!)
+                        : null,
+                    child: conversation.partner.avatarUrl == null || conversation.partner.avatarUrl!.isEmpty
+                        ? Text(
+                            conversation.partner.name.isEmpty
+                                ? 'U'
+                                : conversation.partner.name[0].toUpperCase(),
+                            style: GoogleFonts.beVietnamPro(
+                              color: const Color(0xFF0F766E),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          )
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+
+                  // Nội dung tin nhắn
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                conversation.partner.name,
+                                style: GoogleFonts.beVietnamPro(
+                                  color: Colors.black87,
+                                  fontWeight: hasUnread ? FontWeight.bold : FontWeight.w600,
+                                  fontSize: 15,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _formatDate(conversation.lastMessageTime),
+                              style: GoogleFonts.beVietnamPro(
+                                color: hasUnread ? const Color(0xFF0F766E) : Colors.grey.shade500,
+                                fontSize: 11.5,
+                                fontWeight: hasUnread ? FontWeight.bold : FontWeight.normal,
+                              ),
+                            ),
+                          ],
                         ),
-                        child: Text(
-                          conversation.unreadCount.toString(),
-                          style: GoogleFonts.manrope(
-                            color: Colors.black,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(height: 5),
+                        Text(
+                          ChatConversation.formatLastMessage(conversation.lastMessage).isNotEmpty
+                              ? ChatConversation.formatLastMessage(conversation.lastMessage)
+                              : 'Bắt đầu cuộc trò chuyện...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.beVietnamPro(
+                            color: hasUnread ? Colors.black87 : Colors.grey.shade600,
+                            fontWeight: hasUnread ? FontWeight.w600 : FontWeight.normal,
+                            fontSize: 13,
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+
+                  // Huy hiệu chưa đọc
+                  if (hasUnread)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F766E),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                    const SizedBox(height: 8),
-                    const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white54, size: 16),
-                  ],
-                ),
-              ],
+                      child: Text(
+                        conversation.unreadCount > 99 ? '99+' : conversation.unreadCount.toString(),
+                        style: GoogleFonts.beVietnamPro(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )
+                  else
+                    Icon(Icons.chevron_right_rounded, color: Colors.grey.shade400, size: 20),
+                ],
+              ),
             ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Scaffold(
+      backgroundColor: const Color(0xFFF9FAFB),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(
+            children: [
+              _buildHeader(),
+              const SizedBox(height: 14),
+              Expanded(child: _buildBody()),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

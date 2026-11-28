@@ -1,0 +1,211 @@
+/* ==========================================================
+   RECONNECT ADMIN DASHBOARD STYLES (TÙY CHỈNH KÍCH THƯỚC & GIAO DIỆN)
+   ========================================================== */
+
+/* 1. KHUNG CHỨA TOÀN TRANG DASHBOARD */
+.dashboard-container {
+  max-width: 1280px;
+  margin-left: auto;
+  margin-right: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px; /* Khoảng cách giữa Tiêu đề, Thẻ KPI và Biểu đồ */
+}
+
+/* Header Tiêu đề & Nút Làm mới */
+.dashboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dashboard-title {
+  font-size: 35px; /* Kích thước chữ tiêu đề */
+  font-weight: 800;
+  color: #0f172a; /* Slate 900 */
+  letter-spacing: -0.02em;
+}
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.refresh-btn:hover {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+/* ==========================================================
+   2. LƯỚI 4 THẺ KPI (BẠN TỰ CHỈNH KÍCH THƯỚC TẠI ĐÂY)
+   ========================================================== */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr); /* 2 Cột x 2 Hàng */
+  gap: 16px; /* Khoảng cách giữa các thẻ (tăng lên 20px nếu muốn rộng hơn) */
+}
+
+@media (max-width: 768px) {
+  .kpi-grid {
+    grid-template-columns: 1fr; /* Trên điện thoại về 1 cột */
+  }
+}
+
+/* Thẻ KPI đơn lẻ */
+.kpi-card {
+  background-color: #ffffff;
+  border-radius: 18px;
+  padding: 18px 22px; /* Khoảng đệm trong thẻ (top/bottom, left/right) */
+  min-height: 135px;  /* 👉 ĐỘ CAO CỦA THẺ: Bạn có thể đổi thành 120px, 130px, 140px tùy ý */
+  border: 1px solid #f1f5f9;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpi-card:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+  transform: translateY(-1px);
+}
+
+.kpi-card-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+/* Icon tròn bên trái thẻ */
+.kpi-icon-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.icon-emerald {
+  background-color: #ecfdf5;
+  color: #059669;
+}
+
+.icon-green-dark {
+  background-color: #d1fae5;
+  color: #047857;
+}
+
+.icon-rose {
+  background-color: #ffe4e6;
+  color: #e11d48;
+}
+
+/* Chữ và Số trong thẻ */
+.kpi-label {
+  font-size: 15px;
+  font-weight: 500;
+  color: #64748b; /* Slate 500 */
+}
+
+.kpi-number {
+  font-size: 26px; /* 👉 KÍCH THƯỚC SỐ: Bạn có thể tăng lên 28px, 30px */
+  font-weight: 800;
+  color: #0f172a;
+  margin-top: 2px;
+  line-height: 1.2;
+}
+
+.kpi-badge-wrap {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.kpi-badge-green {
+  font-size: 13px;
+  font-weight: 700;
+  color: #16a34a;
+}
+
+.kpi-badge-red {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ef4444;
+}
+
+.kpi-badge-slate {
+  font-size: 13px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+/* ==========================================================
+   3. KHUNG BIỂU ĐỒ THỐNG KÊ THEO THÁNG
+   ========================================================== */
+.chart-card {
+  background-color: #ffffff;
+  border-radius: 20px;
+  padding: 20px 24px; /* Khoảng đệm khung biểu đồ */
+  border: 1px solid #f1f5f9;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03);
+}
+
+.chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.chart-heading {
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot-blue {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #0284c7;
+}
+
+.dot-grey {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #94a3b8;
+}
+
+/* Khung chứa biểu đồ Recharts */
+.chart-container-box {
+  width: 100%;
+  height: 260px; /* 👉 ĐỘ CAO BIỂU ĐỒ: Bạn có thể chỉnh thành 220px, 250px, 280px tùy ý */
+}

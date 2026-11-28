@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_application_1/services/api_config.dart';
 import 'package:http/http.dart' as http;
 
 class CalendarApiResult {
@@ -20,32 +20,9 @@ class CalendarApiResult {
 }
 
 class CalendarApiService {
-  static final String _baseUrl = _resolveBaseUrl();
-  static const String _lanBaseUrl = 'http://192.168.1.240:3000/api/calendar';
-  static const String _androidEmulatorBaseUrl = 'http://10.0.2.2:3000/api/calendar';
+  static final String _baseUrl = ApiConfig.calendarBaseUrl;
   static String? _activeBaseUrl;
   static List<String> _lastTriedBaseUrls = <String>[];
-
-  static String _resolveBaseUrl() {
-    const configuredBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
-
-    if (configuredBaseUrl.isNotEmpty) {
-      return configuredBaseUrl;
-    }
-
-    if (kIsWeb) {
-      return 'http://localhost:3000/api/calendar';
-    }
-
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        return _lanBaseUrl;
-      case TargetPlatform.iOS:
-        return _lanBaseUrl;
-      default:
-        return 'http://localhost:3000/api/calendar';
-    }
-  }
 
   Future<CalendarApiResult> getMonth({
     required String token,
@@ -188,29 +165,7 @@ class CalendarApiService {
   }
 
   List<String> _candidateBaseUrls() {
-    final result = <String>[];
-    final seen = <String>{};
-
-    void add(String value) {
-      final normalized = value.trim();
-      if (normalized.isEmpty || seen.contains(normalized)) {
-        return;
-      }
-      seen.add(normalized);
-      result.add(normalized);
-    }
-
-    if (_activeBaseUrl != null) {
-      add(_activeBaseUrl!);
-    }
-
-    add(_baseUrl);
-
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      add(_androidEmulatorBaseUrl);
-    }
-
-    return result;
+    return ApiConfig.candidateApiUrls('calendar', activeBaseUrl: _activeBaseUrl);
   }
 
   String _buildHttpMessage({

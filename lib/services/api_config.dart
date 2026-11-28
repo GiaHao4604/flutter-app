@@ -53,9 +53,46 @@ class ApiConfig {
   // Shorthand cho từng module
   static String get authBaseUrl => apiUrl('auth');
   static String get chatBaseUrl => apiUrl('chat');
-  static String get financeBaseUrl => apiUrl('finance');
   static String get calendarBaseUrl => apiUrl('calendar');
   static String get profileBaseUrl => apiUrl('profile');
-  static String get postsBaseUrl => apiUrl('posts');
-  static String get cameraBaseUrl => apiUrl('camera');
+
+  static const bool hasConfiguredApiBaseUrl =
+      String.fromEnvironment('API_BASE_URL', defaultValue: '') != '';
+
+  /// Trả về danh sách các URL dự phòng cho từng module (vd: 'auth', 'items', 'chat', 'transactions', 'calendar').
+  /// Khi build Production có truyền API_BASE_URL, chỉ dùng đúng URL cấu hình đó.
+  static List<String> candidateApiUrls(String module, {String? activeBaseUrl}) {
+    final seen = <String>{};
+    final result = <String>[];
+
+    void add(String value) {
+      final normalized = value.trim();
+      if (normalized.isEmpty || seen.contains(normalized)) return;
+      seen.add(normalized);
+      result.add(normalized);
+    }
+
+    if (activeBaseUrl != null) {
+      add(activeBaseUrl);
+    }
+
+    if (hasConfiguredApiBaseUrl) {
+      add(apiUrl(module));
+      return result;
+    }
+
+    add(apiUrl(module));
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      add(emulatorApiUrl(module));
+      add(lanApiUrl(module));
+    } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      add(lanApiUrl(module));
+    } else {
+      add('http://localhost:$_port/api/$module');
+      add('http://127.0.0.1:$_port/api/$module');
+      add(lanApiUrl(module));
+    }
+
+    return result;
+  }
 }

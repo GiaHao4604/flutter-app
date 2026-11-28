@@ -165,16 +165,16 @@ class _LoginState extends State<Login> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 46,
-                  height: 46,
-                  decoration: const BoxDecoration(
-                    color: Colors.black,
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: success ? const Color(0xFF0F766E) : const Color(0xFFEF4444),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    success ? Icons.check : Icons.error_outline,
+                    success ? Icons.check_rounded : Icons.priority_high_rounded,
                     color: Colors.white,
-                    size: 24,
+                    size: 26,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -216,12 +216,11 @@ class _LoginState extends State<Login> {
                       }
                     },
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
+                      backgroundColor: const Color(0xFF0F766E),
+                      foregroundColor: Colors.white,
                       padding: EdgeInsets.zero,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: Colors.black, width: 1.5),
                       ),
                     ),
                     child: Text(
@@ -246,91 +245,122 @@ class _LoginState extends State<Login> {
     final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      backgroundColor: Colors.black, // Nền gốc màu đen để lộ ra khi cắt góc trắng
-      body: SafeArea(
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight,
-                ),
-                child: IntrinsicHeight(
-                  child: Column(
-                    children: [
-                      // Phần Đen (Tự động co giãn theo chiều cao màn hình)
-                      SizedBox(
-                        height: size.height * 0.30, // Chiếm 30% màn hình
-                        child: _buildTopBlackSection(),
-                      ),
-                      
-                      // Phần Trắng (Form)
-                      Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.only(
-                              topLeft: Radius.circular(80), // Cắt góc trên bên trái, tạo cảm giác đen bo xuống
+      backgroundColor: const Color(0xFF0F766E), // Nền chuẩn thương hiệu LắcKy
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF0F766E), Color(0xFF14B8A6)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight,
+                  ),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      children: [
+                        // Header thương hiệu LắcKy
+                        SizedBox(
+                          height: size.height * 0.28,
+                          child: _buildTopBrandSection(),
+                        ),
+                        
+                        // Khối Form trắng bo góc lớn
+                        Expanded(
+                          child: Container(
+                            width: double.infinity,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.only(
+                                topLeft: Radius.circular(60),
+                              ),
                             ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 28.0),
-                            child: Column(
-                              children: [
-                                _buildFormSection(),
-                                const Spacer(),
-                                _buildBottomSignUp(),
-                                const SizedBox(height: 48), // Tăng khoảng trống đáy
-                              ],
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 28.0),
+                              child: Column(
+                                children: [
+                                  _buildFormSection(),
+                                  const Spacer(),
+                                  _buildBottomSignUp(),
+                                  const SizedBox(height: 42),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopBlackSection() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(40),
-          child: Image.asset(
-            'assets/logo.jpg',
-            width: 80, // Thu nhỏ logo một xíu cho gọn gàng
-            height: 80,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return Image.asset(
-                'assets/logo.png',
-                width: 80,
-                height: 80,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => const Icon(
-                  Icons.person_outline,
-                  size: 60,
-                  color: Colors.white,
                 ),
               );
             },
           ),
         ),
-        const SizedBox(height: 12),
+      ),
+    );
+  }
+
+  Widget _buildTopBrandSection() {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withValues(alpha: 0.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(40),
+            child: Image.asset(
+              'assets/logo.jpg',
+              width: 76,
+              height: 76,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return Image.asset(
+                  'assets/logo.png',
+                  width: 76,
+                  height: 76,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    width: 76,
+                    height: 76,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.recycling_rounded,
+                      size: 44,
+                      color: Color(0xFF0F766E),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         Text(
-          'MoneyLife',
+          'LắcKy',
           style: GoogleFonts.outfit(
             color: Colors.white,
-            fontSize: 26,
+            fontSize: 28,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.2,
           ),
@@ -344,41 +374,41 @@ class _LoginState extends State<Login> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 24),
-        const Center(
+        Center(
           child: Text(
             'Đăng nhập',
-            style: TextStyle(
-              fontSize: 32,
+            style: GoogleFonts.beVietnamPro(
+              fontSize: 28,
               fontWeight: FontWeight.w900,
-              color: Colors.black,
+              color: const Color(0xFF0F766E),
             ),
           ),
         ),
-        const SizedBox(height: 28),
-        const Text(
+        const SizedBox(height: 24),
+        Text(
           'Email',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w800,
-            color: Colors.black,
+          style: GoogleFonts.beVietnamPro(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF1E293B),
           ),
         ),
         const SizedBox(height: 6),
         _buildInputField(
           controller: _emailController,
-          hintText: 'Hãy nhập email',
+          hintText: 'Nhập địa chỉ email...',
           keyboardType: TextInputType.emailAddress,
           hasError: _showValidation && _emailError != null,
         ),
         if (_showValidation && _emailError != null) _buildErrorText(_emailError!),
         
         const SizedBox(height: 16),
-        const Text(
+        Text(
           'Mật khẩu',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w800,
-            color: Colors.black,
+          style: GoogleFonts.beVietnamPro(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF1E293B),
           ),
         ),
         const SizedBox(height: 6),
@@ -395,13 +425,13 @@ class _LoginState extends State<Login> {
             icon: Icon(
               _isPasswordVisible ? Icons.visibility_off : Icons.visibility,
               size: 20,
-              color: const Color(0xFF9E9E9E),
+              color: const Color(0xFF0F766E),
             ),
           ),
         ),
         if (_showValidation && _passwordError != null) _buildErrorText(_passwordError!),
         
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
@@ -411,36 +441,58 @@ class _LoginState extends State<Login> {
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            child: const Text(
+            child: Text(
               'Quên mật khẩu?',
-              style: TextStyle(
-                color: Color(0xFFB0B0B0),
+              style: GoogleFonts.beVietnamPro(
+                color: const Color(0xFF0F766E),
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
         ),
-        const SizedBox(height: 24),
-        SizedBox(
+        const SizedBox(height: 22),
+        Container(
           width: double.infinity,
-          height: 52,
-          child: FilledButton(
+          height: 50,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF0F766E), Color(0xFF10B981)],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F766E).withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ElevatedButton(
             onPressed: _isSubmitting ? null : _onLoginPressed,
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.black,
-              foregroundColor: Colors.white,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              shadowColor: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
             ),
-            child: Text(
-              _isSubmitting ? 'Đang xử lý...' : 'Đăng nhập',
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+            child: _isSubmitting
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                  )
+                : Text(
+                    'Đăng nhập',
+                    style: GoogleFonts.beVietnamPro(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
           ),
         ),
       ],
@@ -451,20 +503,20 @@ class _LoginState extends State<Login> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Text(
+        Text(
           "Chưa có tài khoản? ",
-          style: TextStyle(
-            color: Color(0xFF555555),
+          style: GoogleFonts.beVietnamPro(
+            color: const Color(0xFF64748B),
             fontSize: 14,
             fontWeight: FontWeight.w500,
           ),
         ),
         GestureDetector(
           onTap: () => Navigator.pushReplacementNamed(context, '/register'),
-          child: const Text(
-            'Đăng ký',
-            style: TextStyle(
-              color: Colors.black,
+          child: Text(
+            'Đăng ký ngay',
+            style: GoogleFonts.beVietnamPro(
+              color: const Color(0xFF0F766E),
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -600,7 +652,7 @@ class _LoginState extends State<Login> {
                     FilledButton(
                       onPressed: isProcessing ? null : submitEmail,
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF4A46DE),
+                        backgroundColor: const Color(0xFF0F766E),
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
@@ -622,7 +674,7 @@ class _LoginState extends State<Login> {
                     FilledButton(
                       onPressed: isProcessing ? null : submitReset,
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF4A46DE),
+                        backgroundColor: const Color(0xFF0F766E),
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
@@ -633,7 +685,7 @@ class _LoginState extends State<Login> {
                       onPressed: isProcessing ? null : submitEmail,
                       child: Text(
                         isProcessing ? 'Đang gửi lại...' : 'Chưa nhận được mã? Gửi lại',
-                        style: const TextStyle(color: Color(0xFF4A46DE), fontSize: 13, fontWeight: FontWeight.w600),
+                        style: const TextStyle(color: Color(0xFF0F766E), fontSize: 13, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ],
@@ -656,36 +708,36 @@ class _LoginState extends State<Login> {
     TextInputType? keyboardType,
     bool hasError = false,
   }) {
-    final borderColor = hasError ? const Color(0xFFFF3B3B) : const Color(0xFFEBEBEB);
+    final borderColor = hasError ? const Color(0xFFFF3B3B) : const Color(0xFFE2E8F0);
 
     return TextField(
       controller: controller,
       obscureText: obscureText,
       keyboardType: keyboardType,
-      style: const TextStyle(
-        fontSize: 15,
+      style: GoogleFonts.beVietnamPro(
+        fontSize: 14.5,
         fontWeight: FontWeight.w500,
-        color: Colors.black,
+        color: const Color(0xFF0F172A),
       ),
       decoration: InputDecoration(
         isDense: true,
         hintText: hintText,
-        hintStyle: const TextStyle(
-          color: Color(0xFF9E9E9E),
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
+        hintStyle: GoogleFonts.beVietnamPro(
+          color: const Color(0xFF94A3B8),
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
         ),
         filled: true,
-        fillColor: const Color(0xFFFFFFFF),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        fillColor: const Color(0xFFF8FAFC),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
         suffixIcon: suffix,
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: borderColor, width: 1.5),
+          borderSide: BorderSide(color: borderColor, width: 1.2),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.black, width: 1.5),
+          borderSide: const BorderSide(color: Color(0xFF0F766E), width: 1.8),
         ),
       ),
     );

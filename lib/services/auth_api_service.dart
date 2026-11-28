@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_application_1/services/api_config.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 class AuthApiResult {
   const AuthApiResult({
@@ -20,35 +22,9 @@ class AuthApiResult {
 }
 
 class AuthApiService {
-  static final String _baseUrl = _resolveBaseUrl();
-  static const String _lanBaseUrl = 'http://192.168.1.240:3000/api/auth';
-  static const String _androidEmulatorBaseUrl = 'http://10.0.2.2:3000/api/auth';
+  static final String _baseUrl = ApiConfig.authBaseUrl;
   static String? _activeBaseUrl;
   static List<String> _lastTriedBaseUrls = <String>[];
-
-  static String _resolveBaseUrl() { 
-    const configuredBaseUrl = String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: '',
-    );
-
-    if (configuredBaseUrl.isNotEmpty) {
-      return configuredBaseUrl;
-    }
-
-    if (kIsWeb) {
-      return 'http://localhost:3000/api/auth';
-    }
-
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        return _lanBaseUrl;
-      case TargetPlatform.iOS:
-        return _lanBaseUrl;
-      default:
-        return 'http://localhost:3000/api/auth';
-    }
-  }
 
   Future<AuthApiResult> sendRegisterOtp({required String email}) {
     return _post(path: '/register/send-otp', body: {'email': email});
@@ -58,16 +34,19 @@ class AuthApiService {
     required String name,
     required String email,
     required String password,
-    required String otpCode,
+    String? otpCode,
   }) {
+    final body = <String, dynamic>{
+      'name': name,
+      'email': email,
+      'password': password,
+    };
+    if (otpCode != null && otpCode.isNotEmpty) {
+      body['otp_code'] = otpCode;
+    }
     return _post(
       path: '/register',
-      body: {
-        'name': name,
-        'email': email,
-        'password': password,
-        'otp_code': otpCode,
-      },
+      body: body,
     );
   }
 
@@ -80,6 +59,19 @@ class AuthApiService {
 
   Future<AuthApiResult> forgotPassword({required String email}) {
     return _post(path: '/forgot-password', body: {'email': email});
+  }
+
+  Future<AuthApiResult> verifyResetOtp({
+    required String email,
+    required String otpCode,
+  }) {
+    return _post(
+      path: '/verify-reset-otp',
+      body: {
+        'email': email,
+        'otp_code': otpCode,
+      },
+    );
   }
 
   Future<AuthApiResult> resetPassword({
@@ -145,19 +137,38 @@ class AuthApiService {
   }
   
   Future<AuthApiResult> uploadAvatar({
-    required File imageFile,
+    File? imageFile,
+    Uint8List? imageBytes,
+    String? imageName,
     required String token,
   }) async {
     try {
+      final bytes = imageBytes ?? (imageFile != null ? await imageFile.readAsBytes() : null);
+      if (bytes == null || bytes.isEmpty) {
+        return const AuthApiResult(
+          success: false,
+          message: 'Không tìm thấy dữ liệu file ảnh',
+          statusCode: 400,
+        );
+      }
+
+      final fileName = imageName ?? (imageFile != null ? imageFile.path.split(Platform.pathSeparator).last : 'avatar.jpg');
+      final ext = fileName.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
+
       final streamedResponse = await _runWithBaseUrlFallback((baseUrl) async {
         final uri = Uri.parse('$baseUrl/upload-avatar');
         final request = http.MultipartRequest('POST', uri);
         request.headers['Authorization'] = 'Bearer $token';
         request.files.add(
-          await http.MultipartFile.fromPath('avatar', imageFile.path),
+          http.MultipartFile.fromBytes(
+            'avatar',
+            bytes,
+            filename: fileName.isNotEmpty ? fileName : 'avatar.jpg',
+            contentType: MediaType('image', ext),
+          ),
         );
 
-        return request.send().timeout(const Duration(seconds: 15));
+        return request.send().timeout(const Duration(seconds: 20));
       });
 
       final response = await http.Response.fromStream(streamedResponse);
@@ -173,7 +184,7 @@ class AuthApiService {
       );
       
       final data = <String, dynamic>{
-        'avatarUrl': decoded['avatarUrl'] as String?,
+        'avatarUrl': decoded['avatarUrl'] ?? decoded['avatar_url'] ?? decoded['data']?['avatar_url'],
       };
 
       return AuthApiResult(
@@ -197,10 +208,14 @@ class AuthApiService {
   Future<AuthApiResult> updateProfile({
     required String token,
     String? name,
+    String? phoneNumber,
+    String? address,
   }) async {
     try {
       final payload = <String, dynamic>{};
       if (name != null) payload['name'] = name;
+      if (phoneNumber != null) payload['phone_number'] = phoneNumber;
+      if (address != null) payload['address'] = address;
 
       final response = await _runWithBaseUrlFallback(
         (baseUrl) => http
@@ -418,29 +433,7 @@ class AuthApiService {
   }
 
   List<String> _candidateBaseUrls() {
-    final result = <String>[];
-    final seen = <String>{};
-
-    void add(String value) {
-      final normalized = value.trim();
-      if (normalized.isEmpty || seen.contains(normalized)) {
-        return;
-      }
-      seen.add(normalized);
-      result.add(normalized);
-    }
-
-    if (_activeBaseUrl != null) {
-      add(_activeBaseUrl!);
-    }
-
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      add(_androidEmulatorBaseUrl);
-    }
-
-    add(_baseUrl);
-
-    return result;
+    return ApiConfig.candidateApiUrls('auth', activeBaseUrl: _activeBaseUrl);
   }
 
   String _buildHttpMessage({

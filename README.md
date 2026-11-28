@@ -1,22 +1,23 @@
-# Mạng Xã Hội Tích Hợp Thống Kê Chi Tiêu
+# LắcKy — Nền Tảng Trao Tặng & Chia Sẻ Đồ Dùng Cũ Tích Hợp AI
 
 ## 📖 Giới thiệu chung
-Đây là một ứng dụng di động kết hợp độc đáo giữa **Mạng xã hội** tích hợp **Thống kê chi tiêu cá nhân**. Người dùng không chỉ ghi chép lại các khoản chi tiêu, lập ngân sách để kiểm soát tài chính, mà còn có thể chia sẻ cuộc sống, nhắn tin trò chuyện với bạn bè ngay trong cùng một nền tảng.
+**LắcKy** là ứng dụng di động phi lợi nhuận giúp kết nối cộng đồng trao tặng và tái sử dụng đồ dùng cũ, tích hợp **Trí tuệ Nhân tạo (Google Gemini AI)** để tự động nhận diện đồ vật qua ảnh chụp, đánh giá tình trạng và ước tính giá trị tiết kiệm cho người nhận. Hệ thống bao gồm ứng dụng di động (**Flutter**), máy chủ API (**Node.js / Express + Socket.IO**), cơ sở dữ liệu (**MySQL**) và cổng quản trị web (**React + Vite**).
 
 ## 🚀 Các tính năng nổi bật
-* **💸 Quản lý Ngân Sách:** Theo dõi chi tiết, tự động phân loại giao dịch và thiết lập hạn mức khống chế chi tiêu (Budget).
-* **📊 Thống Kê & Báo Cáo Tài Chính:** Hiển thị biểu đồ (Pie Chart) trực quan, theo dõi sát sao tình hình thu nhập, chi tiêu và lịch sử ngân sách.
-* **🌐 Mạng xã hội (News Feed):** Đăng dòng trạng thái, đính kèm hình ảnh, tương tác trên bài viết. Chế độ riêng tư cho phép ẩn số tiền giao dịch khi đăng tải.
-* **💬 Nhắn tin Thời gian thực (Real-time Chat):** Chat tốc độ cao nhờ công nghệ WebSocket. Hỗ trợ gửi ảnh, nhấn giữ tin nhắn để mở menu tương tác (trả lời, thu hồi tin nhắn).
-* **📅 Lịch trình cá nhân:** Quản lý giao dịch theo ngày trên giao diện lịch, dễ dàng theo dõi dòng tiền.
-* **🛡️ Hệ thống Quản trị (Admin Panel):** Phân quyền người dùng, khóa/xóa tài khoản, xử lý và xóa các bài đăng vi phạm.
+* **🤖 Đăng đồ thông minh bằng AI:** Chụp hoặc chọn ảnh món đồ, AI tự động gợi ý tên sản phẩm, danh mục (7 nhóm chuẩn), mô tả chi tiết, tình trạng độ mới và giá trị ước tính.
+* **🔍 Tìm kiếm & Gợi ý theo khu vực:** Lọc bài đăng theo danh mục, bộ lọc **Cùng khu vực**, tìm kiếm bằng từ khóa hoặc hình ảnh AI.
+* **🤝 Quy trình Trao tặng & Hẹn lịch nhận đồ:** Yêu cầu nhận đồ, xác nhận lịch hẹn, theo dõi trạng thái giao dịch minh bạch và lưu lại lịch sử/giá trị đã tiết kiệm.
+* **💬 Nhắn tin Thời gian thực (Real-time Chat):** Trao đổi trực tiếp giữa người tặng và người nhận qua Socket.IO (hỗ trợ gửi ảnh, trạng thái đã xem).
+* **🔔 Hệ thống Thông báo:** Thông báo tức thì cho tin nhắn mới, tiến độ giao dịch, nhắc lịch hẹn và thông báo từ Ban Quản Trị.
+* **🛡️ Cổng Quản Trị Hệ Thống (Admin Web):** Quản lý người dùng & quản trị viên, kiểm duyệt bài đăng, theo dõi giao dịch, xử lý báo cáo vi phạm (kèm ảnh bằng chứng), hộp thư góp ý, phát thông báo & xem lịch sử gửi, nhật ký hoạt động (Audit Logs).
 
 ## 🛠 Công nghệ sử dụng
-* **Frontend (Mobile App):** Flutter / Dart
-* **Backend (API Server):** Node.js, Express.js
-* **Giao tiếp thời gian thực:** Socket.IO
+* **Mobile App:** Flutter / Dart
+* **Admin Web:** React, Vite, Tailwind CSS
+* **Backend (API Server):** Node.js, Express.js, Socket.IO
+* **Trí tuệ nhân tạo:** Google Gemini AI (`@google/generative-ai`)
 * **Cơ sở dữ liệu:** MySQL
-* **Bảo mật:** JSON Web Tokens (JWT)
+* **Lưu trữ ảnh & Bảo mật:** Cloudinary, JSON Web Tokens (JWT)
 
 ## ⚙️ Hướng dẫn cài đặt & Chạy thử
 
@@ -24,10 +25,18 @@
 ```bash
 cd backend
 npm install
+npm start
+```
+
+**2. Khởi chạy Admin Web:**
+```bash
+cd admin-web
+npm install
 npm run dev
 ```
 
-**2. Khởi chạy Frontend (Flutter App):**
+**3. Khởi chạy Mobile App (Flutter):**
 ```bash
+flutter pub get
 flutter run
 ```

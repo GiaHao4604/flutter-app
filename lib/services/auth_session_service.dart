@@ -35,4 +35,21 @@ class AuthSessionService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
   }
+
+  /// Tự động xử lý khi Token hết hạn (401): Xóa session và văng về Login
+  static bool _isLoggingOut = false;
+  static Future<void> handleSessionExpired() async {
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+    } catch (_) {}
+
+    // Reset cờ sau 2 giây
+    Future.delayed(const Duration(seconds: 2), () {
+      _isLoggingOut = false;
+    });
+  }
 }

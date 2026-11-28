@@ -1,342 +1,414 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
-import 'package:http_parser/http_parser.dart';
-
-class PostApiResult {
-  const PostApiResult({
-    required this.success,
-    required this.message,
-    required this.statusCode,
-    this.data,
-  });
-
-  final bool success;
-  final String message;
-  final int statusCode;
-  final Map<String, dynamic>? data;
-}
+import 'package:flutter_application_1/services/api_config.dart';
+import 'package:flutter_application_1/services/auth_session_service.dart';
 
 class PostApiService {
-  static const String _lanBaseUrl = 'http://192.168.1.240:3000/api/posts';
-  static const String _androidEmulatorBaseUrl = 'http://10.0.2.2:3000/api/posts';
-  static String? _activeBaseUrl;
-  static List<String> _lastTriedBaseUrls = <String>[];
+  static String get baseUrl => ApiConfig.apiUrl('items');
 
-  static String _resolveBaseUrl() {
-    const configuredBaseUrl = String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: '',
-    );
-    if (configuredBaseUrl.isNotEmpty) {
-      return configuredBaseUrl.replaceFirst(
-        RegExp(r'/api/[^/]+$'),
-        '/api/posts',
-      );
+  static String resolveMediaUrl(dynamic rawUrl) {
+    if (rawUrl == null) return '';
+    final url = rawUrl.toString().trim();
+    if (url.isEmpty) return '';
+
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return url;
     }
 
-    if (kIsWeb) {
-      return 'http://localhost:3000/api/posts';
+    final base = ApiConfig.baseOrigin;
+    if (url.startsWith('/')) {
+      return '$base$url';
     }
-
-    // Default to LAN IP on mobile devices, but allow fallback if necessary.
-    return _lanBaseUrl;
+    return '$base/$url';
   }
 
-  // Resolved base URL for posts API (can be overridden via --dart-define)
-  static final String _baseUrl = _resolveBaseUrl();
+  static String getFullImageUrl(dynamic rawUrl) => resolveMediaUrl(rawUrl);
 
-  static String resolveMediaUrl(String? value) {
-    final raw = (value ?? '').trim();
-    if (raw.isEmpty) return '';
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      return raw;
-    }
-
-    final activeBaseUrl = _activeBaseUrl ?? _baseUrl;
-    final rootUrl = activeBaseUrl.replaceFirst(RegExp(r'/api/posts$'), '');
-    if (raw.startsWith('/')) {
-      return '$rootUrl$raw';
-    }
-    return '$rootUrl/$raw';
-  }
-
-  Future<PostApiResult> getPosts({
-    required String token,
-    int page = 1,
-    int limit = 12,
-    bool my = false,
-  }) {
-    final path = '/?page=$page&limit=$limit${my ? '&my=1' : ''}';
-    return _get(token: token, path: path);
-  }
-
-  Future<PostApiResult> uploadPost({
-    required String token,
-    required File imageFile,
-    required String caption,
-    String? deviceId,
-    String? cameraType,
-    int? calendarEntryId,
+  Future<({bool success, String message, Map<String, dynamic>? data})> getPosts({
+    String? token,
+    int? limit,
   }) async {
     try {
-      final streamResponse = await _runWithBaseUrlFallback((baseUrl) async {
-        final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/upload'));
-        request.headers['Authorization'] = 'Bearer $token';
-        request.files.add(
-          await http.MultipartFile.fromPath(
-            'image',
-            imageFile.path,
-            contentType: MediaType('image', 'jpeg'),
-          ),
-        );
-        request.fields['caption'] = caption;
-        if (deviceId != null && deviceId.trim().isNotEmpty) {
-          request.fields['device_id'] = deviceId.trim();
+      final headers = <String, String>{};
+      final resolvedToken = token ?? await AuthSessionService().getToken();
+      if (resolvedToken != null && resolvedToken.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $resolvedToken';
+      }
+
+      final response = await http.get(Uri.parse(baseUrl), headers: headers).timeout(const Duration(seconds: 10));
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final json = jsonDecode(response.body);
+        if (json['success'] == true) {
+          return (
+            success: true,
+            message: 'Thành công',
+            data: json is Map<String, dynamic> ? json : {'data': json['data'] ?? []},
+          );
         }
-        if (cameraType != null && cameraType.trim().isNotEmpty) {
-          request.fields['camera_type'] = cameraType.trim();
-        }
-        if (calendarEntryId != null) {
-          request.fields['calendar_entry_id'] = calendarEntryId.toString();
-        }
-
-        return request.send().timeout(const Duration(seconds: 30));
-      });
-
-      final body = await streamResponse.stream.bytesToString();
-      return _decodeResponse(streamResponse.statusCode, body);
-    } catch (error) {
-      return PostApiResult(
-        success: false,
-        message: _buildLocalServerErrorMessage(error, action: 'upload bài viết'),
-        statusCode: 0,
-      );
+      }
+      return (success: false, message: 'Không thể tải danh sách', data: null);
+    } catch (e) {
+      return (success: false, message: e.toString(), data: null);
     }
   }
 
-  Future<PostApiResult> reportPost({
-    required String token,
-    required int postId,
-    required String reason,
+  Future<({bool success, String message, String? code, Map<String, dynamic>? data})> classifyItem({
+    required Uint8List imageBytes,
+    required String imageName,
+    Uint8List? detailImageBytes,
+    String? detailImageName,
+    String? token,
   }) async {
     try {
-      final response = await _runWithBaseUrlFallback((baseUrl) {
-        return http.post(
-          Uri.parse('$baseUrl/$postId/report'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'reason': reason}),
-        ).timeout(const Duration(seconds: 10));
-      });
-      return _decodeResponse(response.statusCode, response.body);
-    } catch (error) {
-      return PostApiResult(
-        success: false,
-        message: _buildLocalServerErrorMessage(error, action: 'báo cáo bài đăng'),
-        statusCode: 0,
-      );
-    }
-  }
+      final classifyUrl = ApiConfig.apiUrl('items/ai-classify');
+      final resolvedToken = token ?? await AuthSessionService().getToken();
+      final request = http.MultipartRequest('POST', Uri.parse(classifyUrl));
 
-  Future<PostApiResult> reactPost({
-    required String token,
-    required int postId,
-    required String reactionIcon,
-  }) async {
-    try {
-      final response = await _runWithBaseUrlFallback((baseUrl) {
-        return http.post(
-          Uri.parse('$baseUrl/$postId/react'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'reaction_icon': reactionIcon}),
-        ).timeout(const Duration(seconds: 10));
-      });
-      return _decodeResponse(response.statusCode, response.body);
-    } catch (error) {
-      return PostApiResult(
-        success: false,
-        message: _buildLocalServerErrorMessage(error, action: 'thả cảm xúc'),
-        statusCode: 0,
-      );
-    }
-  }
+      if (resolvedToken != null && resolvedToken.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $resolvedToken';
+      }
 
-  Future<PostApiResult> getPostReactions({
-    required String token,
-    required int postId,
-  }) async {
-    try {
-      final response = await _runWithBaseUrlFallback((baseUrl) {
-        return http.get(
-          Uri.parse('$baseUrl/$postId/reactions'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-        ).timeout(const Duration(seconds: 10));
-      });
-      return _decodeResponse(response.statusCode, response.body);
-    } catch (error) {
-      return PostApiResult(
-        success: false,
-        message: _buildLocalServerErrorMessage(error, action: 'lấy danh sách cảm xúc'),
-        statusCode: 0,
-      );
-    }
-  }
+      final resolvedName = imageName.contains('.') ? imageName : '$imageName.jpg';
+      request.files.add(http.MultipartFile.fromBytes(
+        'image',
+        imageBytes,
+        filename: resolvedName,
+      ));
 
-  Future<PostApiResult> deletePost({
-    required String token,
-    required int postId,
-  }) async {
-    try {
-      final response = await _runWithBaseUrlFallback((baseUrl) {
-        return http.delete(
-          Uri.parse('$baseUrl/$postId'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-        ).timeout(const Duration(seconds: 10));
-      });
-      return _decodeResponse(response.statusCode, response.body);
-    } catch (error) {
-      return PostApiResult(
-        success: false,
-        message: _buildLocalServerErrorMessage(error, action: 'xóa bài đăng'),
-        statusCode: 0,
-      );
-    }
-  }
+      if (detailImageBytes != null) {
+        final resolvedDetailName = (detailImageName != null && detailImageName.contains('.')) ? detailImageName : 'detail.jpg';
+        request.files.add(http.MultipartFile.fromBytes(
+          'detail_image',
+          detailImageBytes,
+          filename: resolvedDetailName,
+        ));
+      }
 
-  Future<PostApiResult> _get({
-    required String token,
-    required String path,
-  }) async {
-    try {
-      final response = await _runWithBaseUrlFallback((baseUrl) {
-        return http
-            .get(
-              Uri.parse('$baseUrl$path'),
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-            )
-            .timeout(const Duration(seconds: 30));
-      });
-      return _decodeResponse(response.statusCode, response.body);
-    } catch (error) {
-      return PostApiResult(
-        success: false,
-        message: _buildLocalServerErrorMessage(error, action: 'lấy bài viết'),
-        statusCode: 0,
-      );
-    }
-  }
+      final streamedResponse = await request.send().timeout(const Duration(seconds: 25));
+      final response = await http.Response.fromStream(streamedResponse);
+      final json = jsonDecode(response.body);
 
-  PostApiResult _decodeResponse(int statusCode, String body) {
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map<String, dynamic>) {
-        return PostApiResult(
-          success: decoded['success'] == true,
-          message: decoded['message']?.toString() ?? '',
-          statusCode: statusCode,
-          data: decoded,
+      if (response.statusCode >= 200 && response.statusCode < 300 && json['success'] == true) {
+        return (
+          success: true,
+          message: (json['message'] ?? 'Nhận diện thành công').toString(),
+          code: null,
+          data: json['data'] is Map<String, dynamic> ? json['data'] as Map<String, dynamic> : null,
         );
       }
-    } catch (_) {}
-
-    return PostApiResult(
-      success: statusCode >= 200 && statusCode < 300,
-      message: body,
-      statusCode: statusCode,
-    );
+      return (
+        success: false,
+        message: (json['message'] ?? 'Ảnh không hợp lệ').toString(),
+        code: json['code']?.toString(),
+        data: null,
+      );
+    } catch (e) {
+      return (success: false, message: e.toString(), code: 'NETWORK_ERROR', data: null);
+    }
   }
 
-  Future<T> _runWithBaseUrlFallback<T>(
-    Future<T> Function(String baseUrl) request,
-  ) async {
-    Object? lastError;
-    final tried = <String>[];
+  Future<({bool success, String message, Map<String, dynamic>? data})> searchByImage({
+    required Uint8List imageBytes,
+    required String imageName,
+    String? token,
+  }) async {
+    try {
+      final url = ApiConfig.apiUrl('items/ai-search-image');
+      final resolvedToken = token ?? await AuthSessionService().getToken();
+      final request = http.MultipartRequest('POST', Uri.parse(url));
 
-    for (final baseUrl in _candidateBaseUrls()) {
-      tried.add(baseUrl);
-      _lastTriedBaseUrls = List<String>.from(tried);
+      if (resolvedToken != null && resolvedToken.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $resolvedToken';
+      }
+
+      final resolvedName = imageName.contains('.') ? imageName : '$imageName.jpg';
+      request.files.add(http.MultipartFile.fromBytes(
+        'image',
+        imageBytes,
+        filename: resolvedName,
+      ));
+
+      final streamedResponse = await request.send().timeout(const Duration(seconds: 35));
+      final response = await http.Response.fromStream(streamedResponse).timeout(const Duration(seconds: 15));
+
+      Map<String, dynamic>? json;
       try {
-        final result = await request(baseUrl);
-        _activeBaseUrl = baseUrl;
-        return result;
-      } on SocketException catch (error) {
-        lastError = error;
-      } on TimeoutException catch (error) {
-        lastError = error;
-      } on http.ClientException catch (error) {
-        lastError = error;
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          json = decoded;
+        }
+      } catch (_) {
+        json = null;
       }
-    }
 
-    if (lastError != null) {
-      throw lastError;
-    }
+      if (response.statusCode >= 200 && response.statusCode < 300 && json != null && json['success'] == true) {
+        return (
+          success: true,
+          message: 'Thành công',
+          data: json,
+        );
+      }
 
-    return request(_baseUrl);
+      if (response.statusCode == 404) {
+        return (
+          success: false,
+          message: 'Server chưa cập nhật API tìm bằng ảnh (404). Hãy khởi động lại backend!',
+          data: null,
+        );
+      }
+
+      final errMsg = json?['message']?.toString().trim();
+      return (
+        success: false,
+        message: (errMsg != null && errMsg.isNotEmpty)
+            ? errMsg
+            : 'Không thể nhận diện hình ảnh lúc này (Mã ${response.statusCode})',
+        data: null,
+      );
+    } catch (e) {
+      final msg = e.toString().toLowerCase().contains('timeout')
+          ? 'AI phản hồi quá lâu, bạn bấm Thử lại nhé!'
+          : 'Không thể kết nối máy chủ để phân tích ảnh. Vui lòng thử lại!';
+      return (success: false, message: msg, data: null);
+    }
   }
 
-  List<String> _candidateBaseUrls() {
-    final result = <String>[];
-    final seen = <String>{};
+  /// Xin chữ ký bảo mật SHA-1 từ Backend để đẩy ảnh THẲNG từ Flutter lên Cloudinary (Direct-to-Cloud)
+  Future<Map<String, dynamic>?> getCloudinaryUploadSignature({String? token}) async {
+    try {
+      final resolvedToken = token ?? await AuthSessionService().getToken();
+      if (resolvedToken == null || resolvedToken.isEmpty) return null;
 
-    void add(String value) {
-      final normalized = value.trim();
-      if (normalized.isEmpty || seen.contains(normalized)) {
-        return;
+      final url = ApiConfig.apiUrl('items/upload-signature');
+      final response = await http
+          .get(
+            Uri.parse(url),
+            headers: {'Authorization': 'Bearer $resolvedToken'},
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body);
+        if (json is Map<String, dynamic> && json['success'] == true && json['data'] is Map<String, dynamic>) {
+          return json['data'] as Map<String, dynamic>;
+        }
       }
-      seen.add(normalized);
-      result.add(normalized);
+      return null;
+    } catch (_) {
+      return null;
     }
-
-    if (_activeBaseUrl != null) {
-      add(_activeBaseUrl!);
-    }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      add(_androidEmulatorBaseUrl);
-    }
-    add(_baseUrl);
-    add(_lanBaseUrl);
-
-    return result;
   }
 
-  String _buildLocalServerErrorMessage(Object error, {required String action}) {
-    final activeBaseUrl = _activeBaseUrl ?? _baseUrl;
-    final attempts = _lastTriedBaseUrls.isEmpty
-        ? activeBaseUrl
-        : _lastTriedBaseUrls.join(', ');
+  /// Đẩy 1 ảnh trực tiếp từ thiết bị người dùng lên Cloudinary (không đi qua Backend)
+  Future<String?> uploadSingleImageToCloudinary({
+    required Uint8List imageBytes,
+    required String imageName,
+    required Map<String, dynamic> signatureData,
+  }) async {
+    try {
+      final cloudName = signatureData['cloud_name']?.toString() ?? '';
+      final apiKey = signatureData['api_key']?.toString() ?? '';
+      final timestamp = signatureData['timestamp']?.toString() ?? '';
+      final folder = signatureData['folder']?.toString() ?? 'lacky/items';
+      final allowedFormats = signatureData['allowed_formats']?.toString() ?? '';
+      final signature = signatureData['signature']?.toString() ?? '';
 
-    if (error is SocketException) {
-      final details = error.osError?.message ?? error.message;
-      return 'Không kết nối được server khi $action. Đã thử: $attempts. Chi tiết: $details';
+      if (cloudName.isEmpty || apiKey.isEmpty || timestamp.isEmpty || signature.isEmpty) {
+        return null;
+      }
+
+      final uploadUri = Uri.parse('https://api.cloudinary.com/v1_1/$cloudName/image/upload');
+      final request = http.MultipartRequest('POST', uploadUri);
+      request.fields['api_key'] = apiKey;
+      request.fields['timestamp'] = timestamp;
+      request.fields['folder'] = folder;
+      if (allowedFormats.isNotEmpty) {
+        request.fields['allowed_formats'] = allowedFormats;
+      }
+      request.fields['signature'] = signature;
+
+      final resolvedName = imageName.contains('.') ? imageName : '$imageName.jpg';
+      request.files.add(http.MultipartFile.fromBytes(
+        'file',
+        imageBytes,
+        filename: resolvedName,
+      ));
+
+      final streamed = await request.send().timeout(const Duration(seconds: 25));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final json = jsonDecode(response.body);
+        final secureUrl = json['secure_url']?.toString() ?? '';
+        if (secureUrl.isNotEmpty) {
+          return secureUrl.contains('/upload/f_auto,q_auto/')
+              ? secureUrl
+              : secureUrl.replaceFirst('/upload/', '/upload/f_auto,q_auto/');
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
     }
+  }
 
-    if (error is TimeoutException) {
-      return 'Server phản hồi quá chậm khi $action. Đã thử: $attempts.';
+  /// Đẩy song song ảnh chính (+ ảnh chi tiết nếu có) trực tiếp lên Cloudinary bằng 1 chữ ký bảo mật
+  Future<({String? primaryUrl, String? detailUrl})> uploadImagesDirectToCloud({
+    required Uint8List primaryBytes,
+    required String primaryName,
+    Uint8List? detailBytes,
+    String? detailName,
+    String? token,
+  }) async {
+    final sig = await getCloudinaryUploadSignature(token: token);
+    if (sig == null) return (primaryUrl: null, detailUrl: null);
+
+    final futures = <Future<String?>>[
+      uploadSingleImageToCloudinary(
+        imageBytes: primaryBytes,
+        imageName: primaryName,
+        signatureData: sig,
+      ),
+      if (detailBytes != null)
+        uploadSingleImageToCloudinary(
+          imageBytes: detailBytes,
+          imageName: detailName ?? 'detail.jpg',
+          signatureData: sig,
+        )
+      else
+        Future.value(null),
+    ];
+
+    final results = await Future.wait(futures);
+    return (primaryUrl: results[0], detailUrl: results[1]);
+  }
+
+  Future<({bool success, String message, dynamic data})> uploadItem({
+    required Uint8List imageBytes,
+    required String imageName,
+    Uint8List? detailImageBytes,
+    String? detailImageName,
+    String? preUploadedImageUrl,
+    String? preUploadedDetailImageUrl,
+    required String title,
+    required String category,
+    required String conditionState,
+    required String description,
+    required String location,
+    int? aiEstimatedValue,
+    String? brand,
+    String? model,
+    String? aiConfidence,
+    String? aiPricingBasis,
+    String? token,
+  }) async {
+    try {
+      final resolvedToken = token ?? await AuthSessionService().getToken();
+
+      // ĐƯỜNG CHÍNH (Direct-to-Cloud): Ảnh đã nằm sẵn trên Cloudinary -> chỉ gửi gói JSON nhẹ ~1KB lên Backend!
+      if (preUploadedImageUrl != null && preUploadedImageUrl.isNotEmpty) {
+        final headers = <String, String>{'Content-Type': 'application/json'};
+        if (resolvedToken != null && resolvedToken.isNotEmpty) {
+          headers['Authorization'] = 'Bearer $resolvedToken';
+        }
+        final bodyMap = <String, dynamic>{
+          'title': title,
+          'category': category,
+          'condition_state': conditionState,
+          'description': description,
+          'location': location,
+          'image_url': preUploadedImageUrl,
+          if (preUploadedDetailImageUrl != null && preUploadedDetailImageUrl.isNotEmpty)
+            'detail_image_url': preUploadedDetailImageUrl,
+          if (aiEstimatedValue != null && aiEstimatedValue > 0)
+            'ai_estimated_value': aiEstimatedValue,
+          if (brand != null && brand.isNotEmpty) 'brand': brand,
+          if (model != null && model.isNotEmpty) 'model': model,
+          if (aiConfidence != null && aiConfidence.isNotEmpty) 'ai_confidence': aiConfidence,
+          if (aiPricingBasis != null && aiPricingBasis.isNotEmpty) 'ai_pricing_basis': aiPricingBasis,
+        };
+
+        final response = await http
+            .post(Uri.parse(baseUrl), headers: headers, body: jsonEncode(bodyMap))
+            .timeout(const Duration(seconds: 12));
+        final json = jsonDecode(response.body);
+        if (response.statusCode >= 200 && response.statusCode < 300 && json['success'] == true) {
+          return (
+            success: true,
+            message: (json['message'] ?? 'Thành công').toString(),
+            data: json['data'],
+          );
+        }
+        return (
+          success: false,
+          message: (json['message'] ?? 'Thất bại').toString(),
+          data: null,
+        );
+      }
+
+      // FALLBACK: Gửi multipart qua Backend nếu chưa có link Direct-to-Cloud
+      final request = http.MultipartRequest('POST', Uri.parse(baseUrl));
+
+      if (resolvedToken != null && resolvedToken.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $resolvedToken';
+      }
+
+      request.fields['title'] = title;
+      request.fields['category'] = category;
+      request.fields['condition_state'] = conditionState;
+      request.fields['description'] = description;
+      request.fields['location'] = location;
+
+      if (aiEstimatedValue != null && aiEstimatedValue > 0) {
+        request.fields['ai_estimated_value'] = aiEstimatedValue.toString();
+      }
+      if (brand != null && brand.isNotEmpty) {
+        request.fields['brand'] = brand;
+      }
+      if (model != null && model.isNotEmpty) {
+        request.fields['model'] = model;
+      }
+      if (aiConfidence != null && aiConfidence.isNotEmpty) {
+        request.fields['ai_confidence'] = aiConfidence;
+      }
+      if (aiPricingBasis != null && aiPricingBasis.isNotEmpty) {
+        request.fields['ai_pricing_basis'] = aiPricingBasis;
+      }
+
+      final resolvedName = imageName.contains('.') ? imageName : '$imageName.jpg';
+      request.files.add(http.MultipartFile.fromBytes(
+        'image',
+        imageBytes,
+        filename: resolvedName,
+      ));
+
+      if (detailImageBytes != null) {
+        final resolvedDetailName = (detailImageName != null && detailImageName.contains('.')) ? detailImageName : 'detail.jpg';
+        request.files.add(http.MultipartFile.fromBytes(
+          'detail_image',
+          detailImageBytes,
+          filename: resolvedDetailName,
+        ));
+      }
+
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
+      final json = jsonDecode(response.body);
+
+      if (response.statusCode >= 200 && response.statusCode < 300 && json['success'] == true) {
+        return (
+          success: true,
+          message: (json['message'] ?? 'Thành công').toString(),
+          data: json['data'],
+        );
+      }
+      return (
+        success: false,
+        message: (json['message'] ?? 'Thất bại').toString(),
+        data: null,
+      );
+    } catch (e) {
+      return (success: false, message: e.toString(), data: null);
     }
-
-    if (error is http.ClientException) {
-      return 'Lỗi client HTTP khi $action: ${error.message}';
-    }
-
-    return 'Lỗi khi kết nối server ($activeBaseUrl) khi $action: $error';
   }
 }

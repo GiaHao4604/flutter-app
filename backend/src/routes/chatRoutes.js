@@ -10,11 +10,19 @@ const {
   uploadMessageImage,
   searchUsers,
   deleteMessage,
+  deleteConversation,
+  reportConversation,
 } = require('../controllers/chatController');
 
 router.use(authMiddleware);
 
 router.get('/conversations', getConversations);
+router.delete('/conversations/:conversationId', deleteConversation);
+router.post(
+  '/conversations/:conversationId/report',
+  uploadChatImageMiddleware.single('evidence_image'),
+  reportConversation,
+);
 router.get('/users/search', searchUsers);
 router.get('/messages/:conversationId', getMessages);
 router.post('/messages', sendMessage);

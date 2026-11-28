@@ -95,3 +95,15 @@ node_modules/
 .env.*
 backend/uploads/
 backend/src/uploads/
+admin-web/dist/
+
+# Local docs, diagrams & temp files
+*.drawio
+*.docx
+*.docx.bak
+AI_WORKFLOW_DOCUMENTATION.md
+GPS_MAPS_INTEGRATION_GUIDE.md
+GPS_QuyTrinhGiaiThichCodegps.md
+XEM_SO_DO_TRANG_THAI_CHUAN.html
+p345_extracted.png
+docs/

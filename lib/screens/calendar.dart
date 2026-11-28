@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:path/path.dart' as p;
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,7 +9,7 @@ import 'package:flutter_application_1/services/auth_session_service.dart';
 import 'package:flutter_application_1/services/calendar_api_service.dart';
 import 'package:flutter_application_1/services/calendar_refresh_notifier.dart';
 import 'package:flutter_application_1/services/calendar_storage_service.dart';
-import 'package:flutter_application_1/services/budget_storage_service.dart';
+import 'package:flutter_application_1/services/post_api_service.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, this.onBack});
@@ -19,53 +19,20 @@ class CalendarScreen extends StatefulWidget {
   State<CalendarScreen> createState() => _CalendarScreenState();
 }
 
-class _CircleActionButton extends StatelessWidget {
-  const _CircleActionButton({
-    required this.icon,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: const Color(0xFF4A403A).withValues(alpha: 0.72),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.10),
-            width: 1,
-          ),
-        ),
-        child: Icon(
-          icon,
-          color: Colors.white,
-          size: 24,
-        ),
-      ),
-    );
-  }
-}
-
 class _CalendarScreenState extends State<CalendarScreen> with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
+
   DateTime _visibleMonth = DateTime.now();
   Map<int, List<Map<String, dynamic>>> _postsByDay = {};
-  int _monthIncome = 0;
-  int _monthExpense = 0;
+  int _monthExpense = 0; // Đã Lan Tỏa (Màu Hồng)
+  int _monthIncome = 0;  // Đã Nhận (Màu Xanh Lá)
+  bool _isLoading = false;
+  String _activeFilter = 'all'; // 'all', 'expense', 'income'
+
   final CalendarStorageService _storageService = CalendarStorageService();
   final AuthSessionService _sessionService = AuthSessionService();
   final CalendarApiService _apiService = CalendarApiService();
-  final BudgetStorageService _budgetStorageService = BudgetStorageService();
-  Map<String, String> _categoryIcons = {};
-  Map<String, String> _categoryLabels = {};
   late final VoidCallback _refreshListener;
 
   @override
@@ -86,378 +53,144 @@ class _CalendarScreenState extends State<CalendarScreen> with AutomaticKeepAlive
     super.dispose();
   }
 
-Future<void> _loadMonthData() async {
-  final prefs = await SharedPreferences.getInstance();
-  final storageKey = await _storageService.currentCalendarKey();
+  Future<void> _loadMonthData() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
 
-  List<Map<String, dynamic>> localPosts = [];
-  final raw = prefs.getString(storageKey);
+    final prefs = await SharedPreferences.getInstance();
+    final storageKey = await _storageService.currentCalendarKey();
 
-  if (raw != null && raw.isNotEmpty) {
+    // 1. Đọc dữ liệu từ local cache trước để hiển thị tức thì
+    final Map<int, List<Map<String, dynamic>>> byDay = {};
+    int expense = 0;
+    int income = 0;
+
+    final rawLocal = prefs.getString(storageKey);
+    if (rawLocal != null && rawLocal.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawLocal);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              final post = Map<String, dynamic>.from(item);
+              final dt = _resolvePostDate(post);
+              if (dt != null && dt.year == _visibleMonth.year && dt.month == _visibleMonth.month) {
+                byDay.putIfAbsent(dt.day, () => []).add(post);
+                final amount = _parseAmount(post['amount']);
+                if (post['isExpense'] == true) {
+                  expense += amount;
+                } else {
+                  income += amount;
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Cập nhật ngay dữ liệu từ cache local
+    if (mounted) {
+      setState(() {
+        _postsByDay = byDay;
+        _monthExpense = expense;
+        _monthIncome = income;
+      });
+    }
+
+    // 2. Tải dữ liệu chính xác mới nhất từ Backend
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        for (final item in decoded) {
-          if (item is Map) {
-            localPosts.add(_normalizeCalendarPost(Map<String, dynamic>.from(item)));
+      final token = await _sessionService.getToken();
+      if (token != null && token.trim().isNotEmpty) {
+        final remote = await _apiService.getMonth(
+          token: token,
+          month: _visibleMonth,
+        );
+
+        if (remote.success && remote.data != null) {
+          final server = Map<String, dynamic>.from(remote.data!);
+          final entries = (server['entries'] is List) ? List.from(server['entries']) : [];
+
+          final Map<int, List<Map<String, dynamic>>> serverByDay = {};
+          int serverExpense = 0;
+          int serverIncome = 0;
+
+          for (final e in entries) {
+            if (e is Map) {
+              final post = Map<String, dynamic>.from(e);
+              final dt = _resolvePostDate(post);
+              if (dt != null && dt.year == _visibleMonth.year && dt.month == _visibleMonth.month) {
+                serverByDay.putIfAbsent(dt.day, () => []).add(post);
+                final amount = _parseAmount(post['amount']);
+                if (post['isExpense'] == true) {
+                  serverExpense += amount;
+                } else {
+                  serverIncome += amount;
+                }
+              }
+            }
+          }
+
+          if (mounted) {
+            setState(() {
+              _postsByDay = serverByDay;
+              _monthExpense = server['monthExpense'] != null
+                  ? _parseAmount(server['monthExpense'])
+                  : serverExpense;
+              _monthIncome = server['monthIncome'] != null
+                  ? _parseAmount(server['monthIncome'])
+                  : serverIncome;
+            });
           }
         }
       }
     } catch (_) {}
-  }
 
-  // Build multiple lookup maps for robust merging
-  final localByKey = <String, Map<String, dynamic>>{};
-  final localById = <String, Map<String, dynamic>>{};
-  final localByLocalId = <String, Map<String, dynamic>>{};
-  final localByImageBase = <String, Map<String, dynamic>>{};
-
-  for (final post in localPosts) {
-    localByKey[_postMergeKey(post)] = post;
-    final id = post['id']?.toString().trim() ?? '';
-    if (id.isNotEmpty) localById['id:$id'] = post;
-    final localId = post['localId']?.toString().trim() ?? '';
-    if (localId.isNotEmpty) localByLocalId['localId:$localId'] = post;
-    final img = _postImagePath(post);
-    if (img != null) {
-      try {
-        final base = p.basename(img);
-        if (base.isNotEmpty) localByImageBase[base] = post;
-      } catch (_) {}
-    }
-  }
-
-  final mergedByKey = <String, Map<String, dynamic>>{};
-  for (final post in localPosts) {
-    mergedByKey[_postMergeKey(post)] = post;
-  }
-
-  List<Map<String, dynamic>> visiblePosts = localPosts;
-
-  try {
-    final localGroups = await _budgetStorageService.readBudgetGroups();
-    final newIcons = <String, String>{};
-    final newLabels = <String, String>{};
-    for (final g in localGroups) {
-      final k = (g['key'] ?? '').toString().trim();
-      final icon = g['iconKey']?.toString().trim() ?? '';
-      final label = g['label']?.toString().trim() ?? '';
-      if (k.isNotEmpty) {
-        if (icon.isNotEmpty) newIcons[k] = icon;
-        if (label.isNotEmpty) newLabels[k] = label;
-      }
-    }
     if (mounted) {
-      setState(() {
-        _categoryIcons = newIcons;
-        _categoryLabels = newLabels;
-      });
-    }
-  } catch (_) {}
-
-  try {
-    final token = await _sessionService.getToken();
-    if (token != null && token.trim().isNotEmpty) {
-      final remote = await _apiService.getMonth(
-        token: token,
-        month: _visibleMonth,
-      );
-
-      if (remote.success &&
-          remote.data != null &&
-          remote.data is Map<String, dynamic>) {
-        final server = Map<String, dynamic>.from(remote.data!);
-        final entries = (server['entries'] is List) ? List.from(server['entries']) : null;
-
-        if (entries != null) {
-          final List<Map<String, dynamic>> remotePosts = [];
-
-          for (final e in entries) {
-              if (e is Map) {
-                final m = Map<String, dynamic>.from(e);
-              final remotePost = <String, dynamic>{
-                  'id': m['id']?.toString(),
-                  'clientLocalId': m['clientLocalId']?.toString() ?? m['client_local_id']?.toString(),
-                  'imageUrl': m['imageUrl'] ?? m['image_url'],
-                  'imagePath': m['imagePath'] ?? m['image_path'],
-                  'date': m['date'] ?? m['entryTs'],
-                  'dateKey': m['dateKey'] ?? m['date_key'],
-                  'amount': m['amount'] ?? 0,
-                  'isExpense': m['isExpense'] ?? m['is_expense'] ?? false,
-                  'note': m['note'],
-                  'entryTs': m['entryTs'] ?? m['entry_ts'],
-                  'categoryId': m['categoryId']?.toString() ?? m['category_id']?.toString(),
-                  'categoryKey': m['categoryKey']?.toString() ?? m['category_key']?.toString(),
-                  'categoryLabel': m['categoryLabel']?.toString() ?? m['category_label']?.toString() ?? m['categoryName']?.toString(),
-                  'slug': m['slug']?.toString(),
-                };
-
-                // Attempt to find a matching local post using several heuristics so
-                // we preserve local-only fields like `imagePath` when possible.
-                Map<String, dynamic>? matchedLocal;
-                // 1) exact id match
-                final rid = remotePost['id']?.toString().trim() ?? '';
-                if (rid.isNotEmpty && localById.containsKey('id:$rid')) {
-                  matchedLocal = localById['id:$rid'];
-                }
-
-                // 2) if not found, try matching by client localId
-                if (matchedLocal == null) {
-                  final rlocal = remotePost['clientLocalId']?.toString() ?? remotePost['localId']?.toString();
-                  if (rlocal != null && rlocal.isNotEmpty && localByLocalId.containsKey('localId:$rlocal')) {
-                    matchedLocal = localByLocalId['localId:$rlocal'];
-                  }
-                }
-
-                // 3) if still not found, try matching by image basename
-                if (matchedLocal == null) {
-                  final rimg = remotePost['imageUrl']?.toString() ?? remotePost['image_path']?.toString();
-                  if (rimg != null && rimg.isNotEmpty) {
-                    try {
-                      final base = p.basename(rimg);
-                      if (base.isNotEmpty && localByImageBase.containsKey(base)) {
-                        matchedLocal = localByImageBase[base];
-                      }
-                    } catch (_) {}
-                  }
-                }
-
-                // 4) fallback: match by dateKey + note (same heuristic as _postMergeKey fallback)
-                if (matchedLocal == null) {
-                  final fk = _fallbackMergeKey(remotePost);
-                  matchedLocal = localByKey[fk];
-                }
-
-                final merged = _mergeCalendarPost(
-                  matchedLocal,
-                  remotePost,
-                );
-                final normalizedMerged = _normalizeCalendarPost(merged);
-                
-                // Remove the old local ghost post so it doesn't duplicate
-                if (matchedLocal != null) {
-                  mergedByKey.remove(_postMergeKey(matchedLocal));
-                }
-                
-                remotePosts.add(normalizedMerged);
-                mergedByKey[_postMergeKey(normalizedMerged)] = normalizedMerged;
-              }
-          }
-
-          final serverIds = <String>{};
-          for (final e in entries) {
-            if (e is Map && e['id'] != null) {
-              serverIds.add(e['id'].toString());
-            }
-          }
-          
-          mergedByKey.removeWhere((key, post) {
-            final id = post['id']?.toString().trim() ?? '';
-            if (id.isNotEmpty && !serverIds.contains(id)) {
-              return true;
-            }
-            return false;
-          });
-
-          final mergedPosts = mergedByKey.values
-              .map(_normalizeCalendarPost)
-              .toList();
-
-          visiblePosts = mergedPosts;
-
-          try {
-            await prefs.setString(storageKey, jsonEncode(mergedPosts));
-          } catch (_) {}
-        }
-      }
-    }
-  } catch (_) {}
-
-  final Map<int, List<Map<String, dynamic>>> byDay = {};
-  var income = 0;
-  var expense = 0;
-
-  for (final map in visiblePosts) {
-    final dt = _resolvePostDate(map);
-    if (dt == null) continue;
-
-    if (dt.year == _visibleMonth.year && dt.month == _visibleMonth.month) {
-      final day = dt.day;
-      byDay.putIfAbsent(day, () => []).add(map);
-
-      final amount = (map['amount'] is int)
-          ? map['amount'] as int
-          : int.tryParse(map['amount']?.toString() ?? '0') ?? 0;
-      final isExp = map['isExpense'] == true;
-
-      if (isExp) {
-        expense += amount;
-      } else {
-        income += amount;
-      }
+      setState(() => _isLoading = false);
     }
   }
 
-  if (!mounted) return;
-  setState(() {
-    _postsByDay = byDay;
-    _monthIncome = income;
-    _monthExpense = expense;
-  });
-}
-
-  String _postMergeKey(Map<String, dynamic> post) {
-    final id = post['id']?.toString().trim() ?? '';
-    if (id.isNotEmpty) {
-      return 'id:$id';
-    }
-
-    final dateKey = post['dateKey']?.toString().trim() ?? '';
-    final imagePath = post['imagePath']?.toString().trim() ?? '';
-    final imageUrl = post['imageUrl']?.toString().trim() ?? '';
-    final note = post['note']?.toString().trim() ?? '';
-    return 'fallback:$dateKey|${imagePath.isNotEmpty ? imagePath : imageUrl}|$note';
-  }
-
-  String _fallbackMergeKey(Map<String, dynamic> post) {
-    final dateKey = post['dateKey']?.toString().trim() ?? '';
-    final imagePath = post['imagePath']?.toString().trim() ?? '';
-    final imageUrl = post['imageUrl']?.toString().trim() ?? '';
-    final note = post['note']?.toString().trim() ?? '';
-    return 'fallback:$dateKey|${imagePath.isNotEmpty ? imagePath : imageUrl}|$note';
-  }
-
-  Map<String, dynamic> _mergeCalendarPost(
-    Map<String, dynamic>? local,
-    Map<String, dynamic> remote,
-  ) {
-    if (local == null) {
-      return remote;
-    }
-
-    final merged = <String, dynamic>{...local, ...remote};
-
-    final localImagePath = local['imagePath']?.toString().trim();
-    final remoteImagePath = remote['imagePath']?.toString().trim();
-    if (localImagePath != null && localImagePath.isNotEmpty) {
-      merged['imagePath'] = localImagePath;
-    } else if (remoteImagePath == null || remoteImagePath.isEmpty) {
-      final localImageUrl = local['imageUrl']?.toString().trim();
-      if (localImageUrl != null && localImageUrl.isNotEmpty) {
-        merged['imageUrl'] = localImageUrl;
-      }
-    }
-
-    final localDateKey = local['dateKey']?.toString().trim();
-    if (localDateKey != null && localDateKey.isNotEmpty) {
-      merged['dateKey'] = localDateKey;
-    }
-
-    final localDate = local['date']?.toString().trim();
-    if (localDate != null && localDate.isNotEmpty) {
-      merged['date'] = localDate;
-    }
-
-    final localEntryTs = local['entryTs']?.toString().trim();
-    if (localEntryTs != null && localEntryTs.isNotEmpty) {
-      merged['entryTs'] = localEntryTs;
-    }
-
-    // Giữ categoryLabel từ local nếu server không trả về (server thường chỉ trả categoryKey)
-    final remoteCatLabel = remote['categoryLabel']?.toString().trim();
-    final localCatLabel = local['categoryLabel']?.toString().trim();
-    if ((remoteCatLabel == null || remoteCatLabel.isEmpty) &&
-        localCatLabel != null &&
-        localCatLabel.isNotEmpty) {
-      merged['categoryLabel'] = localCatLabel;
-    }
-
-    return merged;
-  }
-
-  Map<String, dynamic> _normalizeCalendarPost(Map<String, dynamic> post) {
-    final normalized = <String, dynamic>{...post};
-
-    final localDateTime = normalized['localDateTime']?.toString().trim();
-    if (localDateTime != null && localDateTime.isNotEmpty) {
-      return normalized;
-    }
-
-    final rawEntryTs = normalized['entryTs']?.toString().trim();
-    if (rawEntryTs != null && rawEntryTs.isNotEmpty) {
-      final parsedEntryTs = DateTime.tryParse(rawEntryTs);
-      if (parsedEntryTs != null) {
-        normalized['localDateTime'] = parsedEntryTs.toLocal().toIso8601String();
-        return normalized;
-      }
-    }
-
-    final rawDate = normalized['date']?.toString().trim();
-    if (rawDate != null && rawDate.isNotEmpty) {
-      final parsedDate = DateTime.tryParse(rawDate);
-      if (parsedDate != null) {
-        normalized['localDateTime'] = parsedDate.toLocal().toIso8601String();
-        return normalized;
-      }
-    }
-
-    final dateKey = normalized['dateKey']?.toString().trim();
-    if (dateKey != null && dateKey.isNotEmpty) {
-      normalized['localDateTime'] = '${dateKey}T00:00:00';
-    }
-
-    return normalized;
+  int _parseAmount(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is double) return raw.toInt();
+    if (raw == null) return 0;
+    return int.tryParse(raw.toString()) ?? 0;
   }
 
   DateTime? _resolvePostDate(Map<String, dynamic> map) {
-    // Prefer explicit dateKey first (user-local date), then explicit ISO date, then entryTs
-    final dateKey = map['dateKey']?.toString().trim();
+    final rawDate = map['date'] ?? map['completed_at'] ?? map['localDateTime'] ?? map['created_at'];
+    if (rawDate != null && rawDate.toString().trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(rawDate.toString().trim());
+      if (parsed != null) {
+        final local = parsed.toLocal();
+        return DateTime(local.year, local.month, local.day);
+      }
+    }
+
+    final dateKey = map['dateKey']?.toString().trim() ?? map['date_key']?.toString().trim();
     if (dateKey != null && dateKey.isNotEmpty) {
-      final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(dateKey);
+      final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(dateKey);
       if (m != null) {
-        final y = int.parse(m.group(1)!);
-        final mo = int.parse(m.group(2)!);
-        final d = int.parse(m.group(3)!);
-        return DateTime(y, mo, d);
+        return DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
       }
     }
-
-    // Next prefer explicit ISO date (client-local stored 'date')
-    final rawDate = map['date']?.toString().trim();
-    if (rawDate != null && rawDate.isNotEmpty) {
-      final parsed = DateTime.tryParse(rawDate);
-      if (parsed != null) {
-        final local = parsed.toLocal();
-        return DateTime(local.year, local.month, local.day);
-      }
-    }
-
-    // Fallback to server canonical timestamp 'entryTs' (ISO UTC)
-    final rawEntryTs = map['entryTs']?.toString().trim();
-    if (rawEntryTs != null && rawEntryTs.isNotEmpty) {
-      final parsed = DateTime.tryParse(rawEntryTs);
-      if (parsed != null) {
-        final local = parsed.toLocal();
-        return DateTime(local.year, local.month, local.day);
-      }
-    }
-
     return null;
   }
 
-  String _formatVnd(int value) {
-    final s = value.toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = s.length - 1; i >= 0; i--) {
-      buffer.write(s[i]);
-      count++;
-      if (count == 3 && i != 0) {
-        buffer.write('.');
-        count = 0;
-      }
-    }
-    return buffer.toString().split('').reversed.join();
+  String _formatPostTime(dynamic raw) {
+    if (raw == null) return '';
+    DateTime? dt;
+    try {
+      dt = DateTime.tryParse(raw.toString());
+    } catch (_) {}
+    if (dt == null) return '';
+    final local = dt.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    return '$hour:$minute - $day/$month/${local.year}';
   }
 
   String _formatCompact(int value) {
@@ -476,23 +209,35 @@ Future<void> _loadMonthData() async {
     return '${_formatVnd(value)}đ';
   }
 
-  String? _postImagePath(Map<String, dynamic> post) {
-    final rawPath = post['imagePath'] ?? post['imageUrl'];
-    if (rawPath == null) return null;
-    final value = rawPath.toString().trim();
-    return value.isEmpty ? null : value;
+  String _formatVnd(int amount) {
+    final s = amount.abs().toString();
+    final buffer = StringBuffer();
+    var count = 0;
+    for (int i = s.length - 1; i >= 0; i--) {
+      buffer.write(s[i]);
+      count++;
+      if (count == 3 && i != 0) {
+        buffer.write('.');
+        count = 0;
+      }
+    }
+    return buffer.toString().split('').reversed.join();
   }
 
-  ImageProvider? _postImageProvider(Map<String, dynamic> post) {
-    final path = _postImagePath(post);
-    if (path == null) return null;
+  ImageProvider? _getPostImageProvider(Map<String, dynamic> post) {
+    // Luôn ưu tiên hiển thị ảnh gốc đăng bài của người cho để lịch luôn đẹp, rõ nét và chuẩn xác
+    final rawPath = post['item_image_url'] ?? post['imageUrl'] ?? post['imagePath'] ?? post['image_url'] ?? post['proof_image_url'];
+    if (rawPath == null) return null;
+    final path = rawPath.toString().trim();
+    if (path.isEmpty) return null;
 
-    // Fix: kiểm tra URL trước để tránh gọi File I/O không cần thiết
     if (path.startsWith('http://') || path.startsWith('https://')) {
       return NetworkImage(path);
     }
+    if (path.startsWith('/uploads/') || path.startsWith('uploads/')) {
+      return NetworkImage(PostApiService.resolveMediaUrl(path));
+    }
 
-    // Kiểm tra file local tồn tại
     try {
       final file = File(path);
       if (file.existsSync()) {
@@ -500,410 +245,7 @@ Future<void> _loadMonthData() async {
       }
     } catch (_) {}
 
-    // Chỉ resolve path server khi chắc chắn đây là server asset path
-    if (path.startsWith('/uploads/') || path.startsWith('uploads/')) {
-      final resolved = CalendarApiService.resolveAssetUrl(path);
-      if (resolved.isNotEmpty) return NetworkImage(resolved);
-    }
-
-    return null;
-  }
-
-
-  /// Return a ResizeImage wrapped provider sized to [logicalWidth] logical pixels
-  /// (the helper will multiply by devicePixelRatio internally). This reduces
-  /// decode cost for large images and is useful for thumbnails/main viewer.
-  ImageProvider? _resizedImageProviderForPost(BuildContext ctx, Map<String, dynamic> post, double logicalWidth) {
-    final base = _postImageProvider(post);
-    if (base == null) return null;
-    try {
-      final dpr = MediaQuery.of(ctx).devicePixelRatio;
-      final cacheWidth = (logicalWidth * dpr).round();
-      return ResizeImage(base, width: cacheWidth);
-    } catch (_) {
-      return base;
-    }
-  }
-
-  String _formatViewerTime(Map<String, dynamic> post) {
-    final raw = post['localDateTime']?.toString() ?? post['entryTs']?.toString() ?? post['date']?.toString() ?? '';
-    
-    // Server lưu UTC. Không cắt 'Z', để tryParse nhận diện đúng UTC và toLocal() sẽ tự động chuyển về giờ chuẩn của điện thoại.
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return '';
-    
-    final local = parsed.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
-  }
-
-  String _formatViewerDay(DateTime dateTime) {
-    return 'ngày ${dateTime.day} tháng ${dateTime.month}';
-  }
-
-  DateTime _selectedDayDate(int dayIndex) {
-    return DateTime(_visibleMonth.year, _visibleMonth.month, dayIndex);
-  }
-
-  void _openDayPreview(
-    BuildContext context,
-    int dayIndex,
-    List<Map<String, dynamic>> posts,
-  ) {
-    var selectedIndex = 0;
-    final pageController = PageController(initialPage: selectedIndex);
-    final thumbScrollController = ScrollController();
-    var currentPage = selectedIndex.toDouble();
-    var listenerAttached = false;
-    void prefetchAround(int center) {
-      try {
-        final start = (center - 2).clamp(0, posts.length - 1);
-        final end = (center + 2).clamp(0, posts.length - 1);
-        for (int i = start; i <= end; i++) {
-          final logical = (i == center) ? 560.0 : 160.0;
-          final prov = _resizedImageProviderForPost(context, posts[i], logical);
-          if (prov != null) precacheImage(prov, context);
-        }
-      } catch (_) {}
-    }
-
-    showGeneralDialog(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'day_preview',
-      barrierColor: Colors.black.withValues(alpha: 0.9),
-      transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (dialogContext, animation, secondaryAnimation) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            final headerDate = _selectedDayDate(dayIndex);
-            return Material(
-              color: Colors.black,
-              child: SafeArea(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.black,
-                              Colors.black,
-                              Colors.black,
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              _CircleActionButton(
-                                icon: Icons.close_rounded,
-                                onTap: () => Navigator.of(dialogContext).pop(),
-                              ),
-                              Column(
-                                children: [
-                                  Text(
-                                    '${headerDate.year}',
-                                    style: GoogleFonts.manrope(
-                                      color: const Color(0xFFCFC8C3),
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _formatViewerDay(headerDate),
-                                    style: GoogleFonts.manrope(
-                                      color: Colors.white,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(width: 48), // Spacer to balance the close button on the left
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Expanded(
-                          child: Center(
-                            child: PageView.builder(
-                              controller: pageController,
-                              itemCount: posts.length,
-                              onPageChanged: (index) => setState(() {
-                                selectedIndex = index;
-                              }),
-                              itemBuilder: (context, index) {
-                                // attach listener once to update currentPage, auto-scroll thumbnails and prefetch images
-                                if (!listenerAttached) {
-                                  listenerAttached = true;
-                                  pageController.addListener(() {
-                                    final p = pageController.page ?? selectedIndex.toDouble();
-                                    if (p == currentPage) return;
-                                    currentPage = p;
-                                    try {
-                                      final screenW = MediaQuery.of(context).size.width;
-                                      const thumbSize = 62.0;
-                                      const thumbSpacing = 8.0;
-                                      final itemExtent = thumbSize + thumbSpacing;
-                                      final targetOffset = (p * itemExtent) - (screenW / 2 - thumbSize / 2);
-                                      final max = thumbScrollController.hasClients ? thumbScrollController.position.maxScrollExtent : 0.0;
-                                      final offsetClamped = targetOffset.clamp(0.0, max);
-                                      if (thumbScrollController.hasClients) {
-                                        thumbScrollController.animateTo(offsetClamped, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
-                                      }
-                                    } catch (_) {}
-                                    try {
-                                      final nearest = (pageController.page ?? selectedIndex.toDouble()).round();
-                                      prefetchAround(nearest);
-                                    } catch (_) {}
-                                  });
-                                  // initial prefetch for visible index
-                                  try {
-                                    prefetchAround(selectedIndex);
-                                  } catch (_) {}
-                                }
-                                final post = posts[index];
-                                final provider = _resizedImageProviderForPost(context, post, 560.0);
-                                final timeText = _formatViewerTime(post);
-                                final amountValue = (post['amount'] is int)
-                                    ? post['amount'] as int
-                                    : int.tryParse(post['amount']?.toString() ?? '0') ?? 0;
-                                final amountLabel = '${post['isExpense'] == true ? '-' : '+'}${_formatCompact(amountValue)}';
-                                final hasAmount = amountValue > 0;
-                                final captionText = post['note']?.toString().trim() ?? '';
-                                final hasCaption = captionText.isNotEmpty;
-
-                                return Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Expanded(
-                                          child: Center(
-                                            child: ConstrainedBox(
-                                              constraints: const BoxConstraints(maxWidth: 560),
-                                              child: ClipRRect(
-                                                borderRadius: BorderRadius.circular(34),
-                                                child: Container(
-                                                  decoration: BoxDecoration(
-                                                    color: const Color(0xFF4A403A),
-                                                    boxShadow: [
-                                                      BoxShadow(
-                                                        color: Colors.black.withValues(alpha: 0.35),
-                                                        blurRadius: 40,
-                                                        offset: const Offset(0, 18),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  child: AspectRatio(
-                                                    aspectRatio: 0.86,
-                                                    child: Stack(
-                                                    fit: StackFit.expand,
-                                                    children: [
-                                                        if (provider != null)
-                                                          Image(
-                                                            image: provider,
-                                                            fit: BoxFit.cover,
-                                                          )
-                                                        else
-                                                          Container(
-                                                            color: const Color(0xFF5A4D46),
-                                                            child: const Center(
-                                                              child: Icon(
-                                                                Icons.image_rounded,
-                                                                color: Colors.white54,
-                                                                size: 56,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        if (hasAmount)
-                                                          Positioned(
-                                                            left: 16,
-                                                            top: 16,
-                                                            child: Container(
-                                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                                              decoration: BoxDecoration(
-                                                                color: Colors.black.withValues(alpha: 0.32),
-                                                                borderRadius: BorderRadius.circular(20),
-                                                                border: Border.all(
-                                                                  color: Colors.white.withValues(alpha: 0.14),
-                                                                  width: 1,
-                                                                ),
-                                                              ),
-                                                              child: Text(
-                                                                amountLabel,
-                                                                style: GoogleFonts.manrope(
-                                                                  color: post['isExpense'] == true
-                                                                      ? const Color(0xFFFF6B6B)
-                                                                      : const Color(0xFF4CD964),
-                                                                  fontSize: 16,
-                                                                  fontWeight: FontWeight.w800,
-                                                                  letterSpacing: 0.2,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        Container(
-                                                          decoration: const BoxDecoration(
-                                                            gradient: LinearGradient(
-                                                              begin: Alignment.topCenter,
-                                                              end: Alignment.bottomCenter,
-                                                              colors: [
-                                                                Color(0x14000000),
-                                                                Color(0x00000000),
-                                                                Color(0x66000000),
-                                                              ],
-                                                              stops: [0.0, 0.55, 1.0],
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        if (hasCaption)
-                                                          Positioned(
-                                                            left: 18,
-                                                            right: 18,
-                                                            bottom: 16,
-                                                            child: Container(
-                                                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                                                              decoration: BoxDecoration(
-                                                                color: const Color(0xFFD1C5BC).withValues(alpha: 0.88),
-                                                                borderRadius: BorderRadius.circular(24),
-                                                              ),
-                                                              child: Text(
-                                                                captionText,
-                                                                textAlign: TextAlign.center,
-                                                                maxLines: 2,
-                                                                overflow: TextOverflow.ellipsis,
-                                                                style: GoogleFonts.manrope(
-                                                                  color: const Color(0xFF3A302B),
-                                                                  fontSize: 15,
-                                                                  fontWeight: FontWeight.w700,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          timeText,
-                                          style: GoogleFonts.manrope(
-                                            color: const Color(0xFFB9B1AA),
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(20),
-                                          ),
-                                          child: Builder(
-                                            builder: (ctx) {
-                                              final catKey = post['categoryKey']?.toString() ?? '';
-                                              final iconStr = _categoryIcons[catKey] ?? post['iconKey']?.toString() ?? '';
-                                              final labelText = post['categoryLabel']?.toString() ?? post['categoryName']?.toString() ?? _categoryLabels[catKey] ?? post['categoryKey']?.toString() ?? post['slug']?.toString() ?? 'Chưa phân loại';
-                                              
-                                              if (iconStr.isNotEmpty) {
-                                                return Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Text(
-                                                      iconStr,
-                                                      style: const TextStyle(fontSize: 14, height: 1),
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    Text(
-                                                      labelText,
-                                                      style: GoogleFonts.manrope(
-                                                        color: Colors.black,
-                                                        fontSize: 14,
-                                                        fontWeight: FontWeight.w700,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                );
-                                              }
-                                              
-                                              return Text(
-                                                labelText,
-                                                style: GoogleFonts.manrope(
-                                                  color: Colors.black,
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              );
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                        if (posts.length > 1)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 16, bottom: 32),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: List.generate(posts.length, (idx) {
-                                final isActive = selectedIndex == idx;
-                                return AnimatedContainer(
-                                  duration: const Duration(milliseconds: 300),
-                                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                                  width: isActive ? 24 : 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: isActive ? const Color(0xFF8344FF) : Colors.white.withValues(alpha: 0.3),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                );
-                              }),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        return FadeTransition(
-          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.96, end: 1).animate(
-              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-            ),
-            child: child,
-          ),
-        );
-      },
-    );
+    return NetworkImage(PostApiService.resolveMediaUrl(path));
   }
 
   void _prevMonth() {
@@ -921,8 +263,46 @@ Future<void> _loadMonthData() async {
   }
 
   int _daysInMonth(DateTime m) => DateTime(m.year, m.month + 1, 0).day;
+  int _firstWeekday(DateTime m) => DateTime(m.year, m.month, 1).weekday; // 1 = Thứ 2
 
-  int _firstWeekday(DateTime m) => DateTime(m.year, m.month, 1).weekday; // 1 = Mon
+  void _openDayPreview(BuildContext context, int dayIndex, List<Map<String, dynamic>> posts) {
+    if (posts.isEmpty) return;
+
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'CloseMemoryCard',
+      barrierColor: Colors.black.withOpacity(0.65),
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (dialogContext, anim1, anim2) {
+        return const SizedBox.shrink();
+      },
+      transitionBuilder: (dialogContext, anim, secondaryAnim, child) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 8.0 * anim.value,
+            sigmaY: 8.0 * anim.value,
+          ),
+          child: FadeTransition(
+            opacity: anim,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
+              child: _DayMemoryDialog(
+                dayIndex: dayIndex,
+                visibleMonth: _visibleMonth,
+                posts: posts,
+                getImageProvider: _getPostImageProvider,
+                formatCompact: _formatCompact,
+                formatPostTime: _formatPostTime,
+                parseAmount: _parseAmount,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -932,254 +312,877 @@ Future<void> _loadMonthData() async {
     final firstWeekday = _firstWeekday(_visibleMonth);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF080808),
+      backgroundColor: Colors.grey[50],
       appBar: AppBar(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      centerTitle: true,
-      title: Text('Lịch', style: GoogleFonts.manrope(fontSize: 18, fontWeight: FontWeight.w700)),
-      automaticallyImplyLeading: false,
-      actions: [
-        if (widget.onBack != null)
-          IconButton(
-            icon: const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white),
-            onPressed: widget.onBack,
-          ),
-      ],
-    ),
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 8),
-
-            // Month header with prev/next
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                IconButton(
-                  onPressed: _prevMonth,
-                  icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
-                ),
-                Text(monthLabel, style: GoogleFonts.manrope(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
-                IconButton(
-                  onPressed: _nextMonth,
-                  icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
-                ),
-              ],
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: true,
+        title: Text(
+          'Lịch kỷ niệm sẻ chia',
+          style: GoogleFonts.beVietnamPro(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.black87),
+        ),
+        automaticallyImplyLeading: false,
+        actions: [
+          if (widget.onBack != null)
+            IconButton(
+              icon: const Icon(Icons.arrow_forward_ios_rounded, color: Colors.black87),
+              onPressed: widget.onBack,
             ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
 
-            const SizedBox(height: 14),
-
-            // Finance summary row (Chi tiêu / Thu nhập)
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F0F0F),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF2B2B2B),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.arrow_upward_rounded, color: Color(0xFFFF6B6B)),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Chi tiêu', style: GoogleFonts.manrope(color: Colors.white, fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 4),
-                            Text('-${_formatCompact(_monthExpense)}', style: GoogleFonts.manrope(color: const Color(0xFFFF6B6B), fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                      ],
-                    ),
+              // Chuyển tháng Trước / Sau
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    onPressed: _prevMonth,
+                    icon: const Icon(Icons.chevron_left_rounded, color: Colors.black87, size: 28),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1A1A1A),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF2B2B2B),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.arrow_downward_rounded, color: Color(0xFF4CD964)),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Thu nhập', style: GoogleFonts.manrope(color: Colors.white, fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 4),
-                            Text('+${_formatCompact(_monthIncome)}', style: GoogleFonts.manrope(color: const Color(0xFF4CD964), fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                      ],
-                    ),
+                  Text(
+                    monthLabel,
+                    style: GoogleFonts.beVietnamPro(color: Colors.black87, fontSize: 16.5, fontWeight: FontWeight.bold),
                   ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 14),
-
-            // Weekday labels (Mon..Sun)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(7, (i) {
-                final labels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-                return Expanded(
-                  child: Center(
-                    child: Text(
-                      labels[i], 
-                      style: GoogleFonts.manrope(
-                        color: labels[i] == 'CN' ? const Color(0xFFFF453A) : const Color(0xFF9A9A9A), 
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600
-                      ),
-                    ),
+                  IconButton(
+                    onPressed: _nextMonth,
+                    icon: const Icon(Icons.chevron_right_rounded, color: Colors.black87, size: 28),
                   ),
-                );
-              }),
-            ),
+                ],
+              ),
 
-            const SizedBox(height: 8),
+              const SizedBox(height: 12),
 
-            // Calendar grid
-            Expanded(
-              child: GridView.builder(
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 1.0, // Thay đổi thành ô vuông tỉ lệ 1:1 tuyệt đối như Ảnh 2
-                ),
-                itemCount: firstWeekday - 1 + daysCount,
-                itemBuilder: (context, index) {
-                  final dayIndex = index - (firstWeekday - 2);
-                  if (dayIndex <= 0) {
-                    return const SizedBox.shrink();
-                  }
+              // Bảng Thống kê 2 thẻ có chức năng lọc: Đã Lan Tỏa (Hồng) & Đã Nhận (Xanh)
+              Builder(
+                builder: (context) {
+                  final isExpenseActive = _activeFilter == 'expense';
+                  final isIncomeActive = _activeFilter == 'income';
 
-                  final posts = _postsByDay[dayIndex] ?? [];
-                  final hasPosts = posts.isNotEmpty;
-                  final firstPost = hasPosts ? posts.first : null;
-
-                  return GestureDetector(
-                    onTap: () {
-                      _openDayPreview(context, dayIndex, posts);
-                    },
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        return Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            // 1. Ô nền vuông (Hoặc là ảnh cover, hoặc là ô trống màu xám tối)
-                            Positioned.fill(
-                              child: Container(
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          // Thẻ Đã Lan Tỏa
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _activeFilter = isExpenseActive ? 'all' : 'expense';
+                                });
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: hasPosts ? const Color(0xFF1E1E1E) : const Color(0xFF1C1C1E),
-                                  borderRadius: BorderRadius.circular(12), // Bo góc nhẹ hiện đại giống Ảnh 2
-                                ),
-                                  child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: (() {
-                                    try {
-                                      if (hasPosts && firstPost != null) {
-                                        final prov = _resizedImageProviderForPost(context, firstPost, constraints.maxWidth);
-                                        if (prov != null) {
-                                          return Image(
-                                            image: prov,
-                                            fit: BoxFit.cover,
-                                            color: Colors.black.withValues(alpha: 0.25), // Làm tối ảnh nhẹ để nổi số ngày
-                                            colorBlendMode: BlendMode.darken,
-                                          );
-                                        }
-                                      }
-                                    } catch (_) {}
-                                    return hasPosts ? Container(color: const Color(0xFF343434)) : null;
-                                  })(),
-                                ),
-                              ),
-                            ),
-
-                            // 2. Text hiển thị số ngày (Nằm chính giữa đè lên ô/ảnh)
-                            Text(
-                              '$dayIndex',
-                              style: GoogleFonts.manrope(
-                                color: hasPosts ? Colors.white : const Color(0xFF8E8E93),
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                shadows: hasPosts
-                                    ? const [Shadow(color: Colors.black87, blurRadius: 6, offset: Offset(0, 1))]
-                                    : null,
-                              ),
-                            ),
-
-                            // 3. Badge số lượng ảnh nằm góc trên cùng bên phải của ô vuông (Nếu có ảnh)
-                            if (hasPosts)
-                              Positioned(
-                                right: 5,
-                                top: 5,
-                                child: Container(
-                                  padding: const EdgeInsets.all(3),
-                                  constraints: const BoxConstraints(
-                                    minWidth: 16,
-                                    minHeight: 16,
+                                  color: isExpenseActive ? const Color(0xFFFDF2F8) : Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: isExpenseActive ? const Color(0xFFEC4899) : Colors.grey.shade200,
+                                    width: isExpenseActive ? 2 : 1,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFBF5AF2), // Màu hồng/tím neon chuẩn Ảnh 2
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: const Color(0xFF1C1C1E), width: 1),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      '${posts.length}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
-                                      ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: isExpenseActive
+                                          ? const Color(0xFFEC4899).withValues(alpha: 0.22)
+                                          : Colors.black.withValues(alpha: 0.02),
+                                      blurRadius: isExpenseActive ? 8 : 4,
+                                      offset: const Offset(0, 2),
                                     ),
+                                  ],
+                                ),
+                                child: Opacity(
+                                  opacity: isIncomeActive ? 0.45 : 1.0,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 42,
+                                        height: 42,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFFFDF2F8),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Center(
+                                          child: Icon(Icons.volunteer_activism_rounded, color: Color(0xFFEC4899), size: 22),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Text('Đã Lan Tỏa', style: GoogleFonts.beVietnamPro(color: Colors.grey.shade700, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                                if (isExpenseActive) ...[
+                                                  const SizedBox(width: 4),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFFEC4899),
+                                                      borderRadius: BorderRadius.circular(6),
+                                                    ),
+                                                    child: const Text('Lọc', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.bold)),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '-${_formatCompact(_monthExpense)}',
+                                              style: GoogleFonts.beVietnamPro(color: const Color(0xFFEC4899), fontSize: 14.5, fontWeight: FontWeight.bold),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+
+                          // Thẻ Đã Nhận
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _activeFilter = isIncomeActive ? 'all' : 'income';
+                                });
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: isIncomeActive ? const Color(0xFFF0FDF4) : Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: isIncomeActive ? const Color(0xFF16A34A) : Colors.grey.shade200,
+                                    width: isIncomeActive ? 2 : 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: isIncomeActive
+                                          ? const Color(0xFF16A34A).withValues(alpha: 0.22)
+                                          : Colors.black.withValues(alpha: 0.02),
+                                      blurRadius: isIncomeActive ? 8 : 4,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Opacity(
+                                  opacity: isExpenseActive ? 0.45 : 1.0,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 42,
+                                        height: 42,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFFF0FDF4),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Center(
+                                          child: Icon(Icons.redeem_rounded, color: Color(0xFF16A34A), size: 22),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Text('Đã Nhận', style: GoogleFonts.beVietnamPro(color: Colors.grey.shade700, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                                if (isIncomeActive) ...[
+                                                  const SizedBox(width: 4),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF16A34A),
+                                                      borderRadius: BorderRadius.circular(6),
+                                                    ),
+                                                    child: const Text('Lọc', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.bold)),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '+${_formatCompact(_monthIncome)}',
+                                              style: GoogleFonts.beVietnamPro(color: const Color(0xFF16A34A), fontSize: 14.5, fontWeight: FontWeight.bold),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      // Thanh thông báo trạng thái lọc (nếu đang bật lọc)
+                      if (_activeFilter != 'all') ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.filter_alt_rounded,
+                              size: 14,
+                              color: isExpenseActive ? const Color(0xFFEC4899) : const Color(0xFF16A34A),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              isExpenseActive
+                                  ? 'Đang lọc ngày ĐÃ LAN TỎA'
+                                  : 'Đang lọc ngày ĐÃ NHẬN',
+                              style: GoogleFonts.beVietnamPro(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isExpenseActive ? const Color(0xFFEC4899) : const Color(0xFF16A34A),
+                              ),
+                            ),
+                            const Spacer(),
+                            GestureDetector(
+                              onTap: () => setState(() => _activeFilter = 'all'),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.grey.shade200,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Hiện tất cả',
+                                  style: GoogleFonts.beVietnamPro(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ],
-                        );
-                      }
-                    ),
+                        ),
+                      ],
+                    ],
                   );
                 },
               ),
-            ),
-            const SizedBox(height: 4),
+
+              const SizedBox(height: 14),
+
+              // Thứ trong tuần (T2 -> CN)
+              Row(
+                children: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) {
+                  return Expanded(
+                    child: Center(
+                      child: Text(
+                        w,
+                        style: GoogleFonts.beVietnamPro(
+                          color: (w == 'CN' || w == 'T7') ? const Color(0xFF0F766E) : Colors.grey.shade600,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Lưới ngày trong tháng (áp dụng bộ lọc chính xác theo ngày)
+              Expanded(
+                child: _isLoading && _postsByDay.isEmpty
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFF0F766E)))
+                    : GridView.builder(
+                        physics: const BouncingScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 7,
+                          crossAxisSpacing: 6,
+                          mainAxisSpacing: 6,
+                          childAspectRatio: 0.92,
+                        ),
+                        itemCount: (firstWeekday - 1) + daysCount,
+                        itemBuilder: (context, index) {
+                          if (index < firstWeekday - 1) {
+                            return const SizedBox.shrink();
+                          }
+                          final dayIndex = index - (firstWeekday - 1) + 1;
+                          final allPosts = _postsByDay[dayIndex] ?? [];
+
+                          // Lọc bài đăng của ngày theo bộ lọc hiện tại
+                          final posts = allPosts.where((p) {
+                            if (_activeFilter == 'expense') return p['isExpense'] == true;
+                            if (_activeFilter == 'income') return p['isExpense'] != true;
+                            return true;
+                          }).toList();
+
+                          final hasPosts = posts.isNotEmpty;
+                          final firstPost = hasPosts ? posts.first : null;
+                          final imgProvider = firstPost != null ? _getPostImageProvider(firstPost) : null;
+                          final cellBorderColor = _activeFilter == 'expense'
+                              ? const Color(0xFFEC4899)
+                              : (_activeFilter == 'income' ? const Color(0xFF16A34A) : const Color(0xFF0F766E));
+
+                          return GestureDetector(
+                            onTap: hasPosts ? () => _openDayPreview(context, dayIndex, posts) : null,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: hasPosts ? Colors.grey.shade900 : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: hasPosts ? cellBorderColor : Colors.grey.shade200,
+                                  width: hasPosts ? 1.5 : 1,
+                                ),
+                                boxShadow: hasPosts
+                                    ? [
+                                        BoxShadow(
+                                          color: cellBorderColor.withValues(alpha: 0.18),
+                                          blurRadius: 4,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  if (imgProvider != null)
+                                    Positioned.fill(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(10.5),
+                                        child: Image(
+                                          image: imgProvider,
+                                          fit: BoxFit.cover,
+                                          color: Colors.black.withValues(alpha: 0.35),
+                                          colorBlendMode: BlendMode.darken,
+                                          errorBuilder: (context, error, stackTrace) => Container(
+                                            color: Colors.grey.shade800,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  Text(
+                                    '$dayIndex',
+                                    style: GoogleFonts.beVietnamPro(
+                                      color: hasPosts ? Colors.white : Colors.black87,
+                                      fontSize: 14.5,
+                                      fontWeight: hasPosts ? FontWeight.bold : FontWeight.w500,
+                                      shadows: hasPosts
+                                          ? const [Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1))]
+                                          : null,
+                                    ),
+                                  ),
+                                  if (posts.length > 1)
+                                    Positioned(
+                                      right: 4,
+                                      top: 4,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(3),
+                                        decoration: BoxDecoration(
+                                          color: cellBorderColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                                        child: Text(
+                                          '${posts.length}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DayMemoryDialog extends StatefulWidget {
+  final int dayIndex;
+  final DateTime visibleMonth;
+  final List<Map<String, dynamic>> posts;
+  final ImageProvider? Function(Map<String, dynamic>) getImageProvider;
+  final String Function(int) formatCompact;
+  final String Function(dynamic) formatPostTime;
+  final int Function(dynamic) parseAmount;
+
+  const _DayMemoryDialog({
+    required this.dayIndex,
+    required this.visibleMonth,
+    required this.posts,
+    required this.getImageProvider,
+    required this.formatCompact,
+    required this.formatPostTime,
+    required this.parseAmount,
+  });
+
+  @override
+  State<_DayMemoryDialog> createState() => _DayMemoryDialogState();
+}
+
+class _DayMemoryDialogState extends State<_DayMemoryDialog> {
+  late final PageController _pageController;
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Widget _buildMemoryCard(Map<String, dynamic> post) {
+    final isExpense = post['isExpense'] == true;
+    final amount = widget.parseAmount(post['amount']);
+    final title = post['title'] ?? post['item_title'] ?? 'Món quà sẻ chia';
+    final rawNote = (post['note'] ?? '').toString().trim();
+    final timeStr = widget.formatPostTime(post['date'] ?? post['completed_at'] ?? post['localDateTime']);
+
+    // Xác định tên đối tác người tặng / người nhận chuẩn xác
+    String partnerName = (post['partner'] ?? post['partnerName'] ?? post['partner_name'] ?? (isExpense ? post['receiverName'] : post['giverName']) ?? '').toString().trim();
+    if (partnerName.isEmpty) {
+      if (rawNote.contains('Đã nhận từ ')) {
+        partnerName = rawNote.replaceAll('Đã nhận từ ', '').trim();
+      } else if (rawNote.contains('Đã tặng cho ')) {
+        partnerName = rawNote.replaceAll('Đã tặng cho ', '').trim();
+      }
+    }
+
+    final isDefaultNote = rawNote.isEmpty ||
+        rawNote == 'Đã nhận từ $partnerName' ||
+        rawNote == 'Đã tặng cho $partnerName' ||
+        rawNote == 'Đã nhận từ: $partnerName' ||
+        rawNote == 'Đã tặng cho: $partnerName';
+    final note = isDefaultNote ? '' : rawNote;
+
+    final imgProvider = widget.getImageProvider(post);
+
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Ảnh kỷ niệm to rõ, nổi bật với bo góc lớn
+            ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Stack(
+                children: [
+                  Container(
+                    width: double.infinity,
+                    height: 290,
+                    color: Colors.grey.shade100,
+                    child: imgProvider != null
+                        ? Image(
+                            image: imgProvider,
+                            width: double.infinity,
+                            height: 290,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) => Container(
+                              height: 290,
+                              color: Colors.grey.shade200,
+                              child: const Center(
+                                child: Icon(Icons.image_not_supported_rounded, color: Colors.grey, size: 40),
+                              ),
+                            ),
+                          )
+                        : Container(
+                            height: 290,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  const Color(0xFF0F766E).withValues(alpha: 0.15),
+                                  const Color(0xFF0F766E).withValues(alpha: 0.05),
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: const Center(
+                              child: Icon(Icons.card_giftcard_rounded, color: Color(0xFF0F766E), size: 56),
+                            ),
+                          ),
+                  ),
+
+                  // Huy hiệu giá trị sẻ chia gradient lớn & nổi bật
+                  Positioned(
+                    top: 14,
+                    left: 14,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7.5),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: isExpense
+                              ? [const Color(0xFFF43F5E), const Color(0xFFE11D48)]
+                              : [const Color(0xFF10B981), const Color(0xFF059669)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (isExpense ? const Color(0xFFF43F5E) : const Color(0xFF10B981)).withValues(alpha: 0.35),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isExpense ? Icons.volunteer_activism_rounded : Icons.redeem_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${isExpense ? 'Đã lan tỏa' : 'Đã nhận'} ${isExpense ? '-' : '+'}${widget.formatCompact(amount)}',
+                            style: GoogleFonts.beVietnamPro(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            // Tên món đồ to rõ, ấn tượng
+            Text(
+              title,
+              style: GoogleFonts.beVietnamPro(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF1E293B),
+                letterSpacing: -0.3,
+                height: 1.25,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+
+            const SizedBox(height: 12),
+
+            // Thông tin Người tặng / Người nhận
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: isExpense
+                          ? const Color(0xFFEC4899).withValues(alpha: 0.12)
+                          : const Color(0xFF0F766E).withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        isExpense ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                        color: isExpense ? const Color(0xFFEC4899) : const Color(0xFF0F766E),
+                        size: 18,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: RichText(
+                      text: TextSpan(
+                        style: GoogleFonts.beVietnamPro(fontSize: 14, color: Colors.grey.shade700),
+                        children: [
+                          TextSpan(text: isExpense ? 'Đã tặng cho: ' : 'Đã nhận từ: '),
+                          TextSpan(
+                            text: partnerName.isNotEmpty ? partnerName : (isExpense ? 'Người nhận' : 'Người tặng'),
+                            style: GoogleFonts.beVietnamPro(
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF0F766E),
+                              fontSize: 14.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Thời gian
+            if (timeStr.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.schedule_rounded, size: 15, color: Colors.grey.shade500),
+                    const SizedBox(width: 6),
+                    Text(
+                      timeStr,
+                      style: GoogleFonts.beVietnamPro(
+                        fontSize: 13,
+                        color: Colors.grey.shade600,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            // Lời nhắn / Ghi chú (nếu có)
+            if (note.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.format_quote_rounded, size: 20, color: Colors.grey.shade500),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        note,
+                        style: GoogleFonts.beVietnamPro(
+                          fontSize: 13,
+                          fontStyle: FontStyle.italic,
+                          color: const Color(0xFF334155),
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final posts = widget.posts;
+    final isMulti = posts.length > 1;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 450,
+            maxHeight: MediaQuery.of(context).size.height * 0.9,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(28),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 36,
+                  offset: const Offset(0, 16),
+                ),
+                BoxShadow(
+                  color: const Color(0xFF0F766E).withValues(alpha: 0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(28),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Top Header Bar
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 16, 14),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F766E).withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome_rounded,
+                            color: Color(0xFF0F766E),
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'KỶ NIỆM SẺ CHIA',
+                                style: GoogleFonts.beVietnamPro(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0F766E),
+                                  letterSpacing: 0.7,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Ngày ${widget.dayIndex} tháng ${widget.visibleMonth.month}, ${widget.visibleMonth.year}',
+                                style: GoogleFonts.beVietnamPro(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF1E293B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (isMulti)
+                          Container(
+                            margin: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${_currentIndex + 1}/${posts.length}',
+                              style: GoogleFonts.beVietnamPro(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                          ),
+                        IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.close_rounded, size: 20, color: Colors.black87),
+                          ),
+                          splashRadius: 22,
+                          tooltip: 'Đóng',
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+                  const SizedBox(height: 14),
+
+                  // Content
+                  Flexible(
+                    child: isMulti
+                        ? PageView.builder(
+                            controller: _pageController,
+                            itemCount: posts.length,
+                            onPageChanged: (i) => setState(() => _currentIndex = i),
+                            itemBuilder: (ctx, idx) => _buildMemoryCard(posts[idx]),
+                          )
+                        : _buildMemoryCard(posts.first),
+                  ),
+
+                  // Dots indicator if multiple
+                  if (isMulti) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(posts.length, (idx) {
+                          final active = idx == _currentIndex;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            width: active ? 20 : 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: active ? const Color(0xFF0F766E) : Colors.grey.shade300,
+                              borderRadius: BorderRadius.circular(3.5),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                  ],
+
+                  // Footer hint
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14, top: 4),
+                    child: Text(
+                      'Chạm ra ngoài để đóng',
+                      style: GoogleFonts.beVietnamPro(
+                        fontSize: 12,
+                        color: Colors.grey.shade400,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

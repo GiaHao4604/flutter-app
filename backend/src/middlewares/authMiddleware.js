@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { pool } = require('../config/db');
 
 function authMiddleware(req, res, next) {
   const authHeader = req.headers.authorization || '';
@@ -14,6 +15,10 @@ function authMiddleware(req, res, next) {
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     req.user = payload;
+    const userId = payload.sub || payload.id;
+    if (userId) {
+      pool.query('UPDATE users SET last_seen_at = NOW() WHERE id = ?', [userId]).catch(() => {});
+    }
     return next();
   } catch (_) {
     return res.status(401).json({
@@ -22,8 +27,6 @@ function authMiddleware(req, res, next) {
     });
   }
 }
-
-const { pool } = require('../config/db');
 
 async function isAdmin(req, res, next) {
   try {
