@@ -74,6 +74,10 @@ async function testConnection() {
     } catch (_) {}
 
     try {
+      await pool.query('ALTER TABLE users ADD COLUMN fcm_token VARCHAR(255) DEFAULT NULL');
+    } catch (_) {}
+
+    try {
       await pool.query('ALTER TABLE items ADD COLUMN detail_image_url VARCHAR(255) DEFAULT NULL AFTER image_url');
     } catch (_) {}
 

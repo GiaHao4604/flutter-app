@@ -1,6 +1,7 @@
 const { pool } = require('../config/db');
 const { getIO } = require('../utils/socket');
 const { recordAuditLog } = require('../utils/auditLogger');
+const { sendFcmToUser, sendFcmToUsers } = require('../utils/fcmHelper');
 
 // 1. Lấy thông báo tổng hợp cho Admin (Báo cáo vi phạm + Góp ý mới chưa đọc)
 async function getAdminAlerts(req, res) {
@@ -82,6 +83,12 @@ async function broadcastNotification(req, res) {
         });
       }
 
+      sendFcmToUser(userId, {
+        title: cleanTitle,
+        body: cleanBody,
+        data: { type: 'system' },
+      });
+
       await recordAuditLog(req, 'Gửi cảnh báo / thông báo', 'notification', userId, `Tiêu đề: "${cleanTitle}"`);
 
       return res.json({ success: true, message: 'Đã gửi thông báo đến người dùng thành công!' });
@@ -102,6 +109,12 @@ async function broadcastNotification(req, res) {
           body: cleanBody
         });
       }
+
+      sendFcmToUsers(users.map((u) => u.id), {
+        title: cleanTitle,
+        body: cleanBody,
+        data: { type: 'system' },
+      });
     }
 
     await recordAuditLog(req, 'Phát thông báo hệ thống', 'notification', 'all', `Gửi toàn hệ thống (${users.length} tài khoản): "${cleanTitle}"`);

@@ -459,6 +459,34 @@ async function verifyResetOtp(req, res) {
   }
 }
 
+async function saveFcmToken(req, res) {
+  try {
+    const userId = req.user?.sub;
+    const token = String(req.body?.fcm_token || '').trim();
+    if (!userId || !token) {
+      return res.status(400).json({ success: false, message: 'Thiếu fcm_token' });
+    }
+    await pool.query('UPDATE users SET fcm_token = ? WHERE id = ?', [token, userId]);
+    return res.json({ success: true, message: 'Đã lưu FCM token' });
+  } catch (error) {
+    console.error('saveFcmToken error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+}
+
+async function clearFcmToken(req, res) {
+  try {
+    const userId = req.user?.sub;
+    if (userId) {
+      await pool.query('UPDATE users SET fcm_token = NULL WHERE id = ?', [userId]);
+    }
+    return res.json({ success: true, message: 'Đã xóa FCM token' });
+  } catch (error) {
+    console.error('clearFcmToken error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+}
+
 // --- XUẤT CÁC HÀM RA NGOÀI (EXPORT) ---
 module.exports = {
   sendRegisterOtp,
@@ -469,4 +497,6 @@ module.exports = {
   forgotPassword,
   verifyResetOtp,
   resetPassword,
+  saveFcmToken,
+  clearFcmToken,
 };

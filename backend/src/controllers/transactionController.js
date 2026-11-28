@@ -2,6 +2,7 @@ const { pool } = require('../config/db');
 const { getIO } = require('../utils/socket');
 const { invalidateAvailableItemsCache } = require('./itemController');
 const { uploadImageBuffer } = require('../utils/cloudinaryHelper');
+const { sendFcmToUser } = require('../utils/fcmHelper');
 
 function emitUserNotification(userId, { title, body, transactionId }) {
   try {
@@ -15,6 +16,13 @@ function emitUserNotification(userId, { title, body, transactionId }) {
     }
   } catch (e) {
     console.warn('[emitUserNotification warning]', e.message);
+  }
+  if (userId) {
+    sendFcmToUser(userId, {
+      title,
+      body,
+      data: { type: 'transaction', transaction_id: transactionId || '' },
+    });
   }
 }
 

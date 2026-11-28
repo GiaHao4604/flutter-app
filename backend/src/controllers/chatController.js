@@ -1,5 +1,6 @@
 const { pool } = require('../config/db');
 const { uploadImageBuffer } = require('../utils/cloudinaryHelper');
+const { sendFcmToUser } = require('../utils/fcmHelper');
 
 function normalizeUser(row) {
   return {
@@ -266,6 +267,18 @@ async function sendMessage(req, res) {
       }
     } catch (socketErr) {
       console.warn('Socket emit error in sendMessage (non-fatal):', socketErr.message);
+    }
+
+    if (recipientId && recipientId !== currentUserId) {
+      const senderName = savedMessage?.sender_name || 'Tin nhắn mới';
+      const previewBody = messagePayload?.image_url && !(messagePayload?.content || '').trim()
+        ? '📷 Đã gửi một hình ảnh'
+        : (messagePayload?.content || 'Bạn có tin nhắn mới');
+      sendFcmToUser(recipientId, {
+        title: `💬 ${senderName}`,
+        body: previewBody,
+        data: { type: 'chat', conversation_id: conversationId },
+      });
     }
 
     return res.json({

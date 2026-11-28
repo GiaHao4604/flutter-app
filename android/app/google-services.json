@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "398024844113",
+    "project_id": "lacky-4ec01",
+    "storage_bucket": "lacky-4ec01.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:398024844113:android:a21a23306fcaef5d47e970",
+        "android_client_info": {
+          "package_name": "com.example.flutter_application_1"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAsqATsGnlheztrwAJbY9SzOuZzjvNMGWI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

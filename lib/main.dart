@@ -5,6 +5,7 @@ import 'package:flutter_application_1/screens/login.dart';
 import 'package:flutter_application_1/screens/register.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_application_1/services/notification_service.dart';
+import 'package:flutter_application_1/services/fcm_service.dart';
 import 'package:flutter_application_1/services/auth_session_service.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -29,6 +30,7 @@ void main() async {
     final notificationService = NotificationService();
     await notificationService.init();
     await notificationService.scheduleDailyNotifications();
+    await FcmService().init();
   } catch (_) {
     // Bỏ qua nếu có lỗi, không crash app
   }

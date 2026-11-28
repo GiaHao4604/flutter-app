@@ -2,6 +2,7 @@ const { pool } = require('../config/db');
 const { uploadImageBuffer } = require('../utils/cloudinaryHelper');
 const { getIO } = require('../utils/socket');
 const { recordAuditLog } = require('../utils/auditLogger');
+const { sendFcmToUser } = require('../utils/fcmHelper');
 
 // 1. Người dùng gửi đóng góp ý kiến & báo lỗi (kèm ảnh minh chứng nếu có)
 async function submitFeedback(req, res) {
@@ -119,6 +120,12 @@ async function replyFeedback(req, res) {
         });
       }
     } catch (_) {}
+
+    sendFcmToUser(fb.user_id, {
+      title: notifTitle,
+      body: notifBody,
+      data: { type: 'system', feedback_id: feedbackId },
+    });
 
     await recordAuditLog(req, 'Phản hồi góp ý', 'feedback', feedbackId, `Trả lời góp ý: "${reply.trim().substring(0, 80)}"`);
 

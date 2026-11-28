@@ -432,6 +432,42 @@ class AuthApiService {
     return request(_baseUrl);
   }
 
+  Future<void> saveFcmToken({
+    required String token,
+    required String fcmToken,
+  }) async {
+    try {
+      await _runWithBaseUrlFallback(
+        (baseUrl) => http
+            .post(
+              Uri.parse('$baseUrl/fcm-token'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode({'fcm_token': fcmToken}),
+            )
+            .timeout(const Duration(seconds: 10)),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> clearFcmToken({required String token}) async {
+    try {
+      await _runWithBaseUrlFallback(
+        (baseUrl) => http
+            .delete(
+              Uri.parse('$baseUrl/fcm-token'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+            )
+            .timeout(const Duration(seconds: 8)),
+      );
+    } catch (_) {}
+  }
+
   List<String> _candidateBaseUrls() {
     return ApiConfig.candidateApiUrls('auth', activeBaseUrl: _activeBaseUrl);
   }

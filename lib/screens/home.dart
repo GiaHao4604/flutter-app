@@ -15,6 +15,7 @@ import 'package:flutter_application_1/services/chat_api_service.dart';
 import 'package:flutter_application_1/services/socket_service.dart';
 import 'package:flutter_application_1/services/in_app_notification_service.dart';
 import 'package:flutter_application_1/services/notification_service.dart';
+import 'package:flutter_application_1/services/fcm_service.dart';
 import 'package:flutter_application_1/models/chat_models.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -67,6 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       await _notificationService.init();
       await _socketService.connect();
+      FcmService().syncTokenWithBackend();
 
       _newMessageSub = _socketService.onNewMessage.listen((data) {
         final senderId = int.tryParse(data['sender_id']?.toString() ?? data['senderId']?.toString() ?? '');

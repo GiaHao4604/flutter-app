@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 // Import các hàm từ controller
-const { sendRegisterOtp, register, login, getMe, uploadAvatar, forgotPassword, verifyResetOtp, resetPassword } = require('../controllers/authController');
+const { sendRegisterOtp, register, login, getMe, uploadAvatar, forgotPassword, verifyResetOtp, resetPassword, saveFcmToken, clearFcmToken } = require('../controllers/authController');
 const {
   updateMyProfile,
   updateMyPassword,
@@ -25,6 +25,8 @@ router.post('/reset-password', resetPassword);
 router.get('/me', authMiddleware, getMe);
 router.put('/me', authMiddleware, updateMyProfile);
 router.patch('/me/password', authMiddleware, updateMyPassword);
+router.post('/fcm-token', authMiddleware, saveFcmToken);
+router.delete('/fcm-token', authMiddleware, clearFcmToken);
 
 // Route Upload ảnh đại diện
 router.post(

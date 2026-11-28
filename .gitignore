@@ -107,3 +107,7 @@ GPS_QuyTrinhGiaiThichCodegps.md
 XEM_SO_DO_TRANG_THAI_CHUAN.html
 p345_extracted.png
 docs/
+
+# Firebase Admin Private Keys (NEVER commit)
+*firebase-adminsdk*.json
+firebase-service-account.json
