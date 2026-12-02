@@ -402,24 +402,31 @@ class _CalendarScreenState extends State<CalendarScreen> with AutomaticKeepAlive
                                   child: Row(
                                     children: [
                                       Container(
-                                        width: 42,
-                                        height: 42,
+                                        width: 38,
+                                        height: 38,
                                         decoration: const BoxDecoration(
                                           color: Color(0xFFFDF2F8),
                                           shape: BoxShape.circle,
                                         ),
                                         child: const Center(
-                                          child: Icon(Icons.volunteer_activism_rounded, color: Color(0xFFEC4899), size: 22),
+                                          child: Icon(Icons.volunteer_activism_rounded, color: Color(0xFFEC4899), size: 20),
                                         ),
                                       ),
-                                      const SizedBox(width: 10),
+                                      const SizedBox(width: 8),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Row(
                                               children: [
-                                                Text('Đã Lan Tỏa', style: GoogleFonts.beVietnamPro(color: Colors.grey.shade700, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                                Flexible(
+                                                  child: Text(
+                                                    'Đã Lan Tỏa',
+                                                    style: GoogleFonts.beVietnamPro(color: Colors.grey.shade700, fontSize: 11.5, fontWeight: FontWeight.w600),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
                                                 if (isExpenseActive) ...[
                                                   const SizedBox(width: 4),
                                                   Container(
@@ -484,24 +491,31 @@ class _CalendarScreenState extends State<CalendarScreen> with AutomaticKeepAlive
                                   child: Row(
                                     children: [
                                       Container(
-                                        width: 42,
-                                        height: 42,
+                                        width: 38,
+                                        height: 38,
                                         decoration: const BoxDecoration(
                                           color: Color(0xFFF0FDF4),
                                           shape: BoxShape.circle,
                                         ),
                                         child: const Center(
-                                          child: Icon(Icons.redeem_rounded, color: Color(0xFF16A34A), size: 22),
+                                          child: Icon(Icons.redeem_rounded, color: Color(0xFF16A34A), size: 20),
                                         ),
                                       ),
-                                      const SizedBox(width: 10),
+                                      const SizedBox(width: 8),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Row(
                                               children: [
-                                                Text('Đã Nhận', style: GoogleFonts.beVietnamPro(color: Colors.grey.shade700, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                                Flexible(
+                                                  child: Text(
+                                                    'Đã Nhận',
+                                                    style: GoogleFonts.beVietnamPro(color: Colors.grey.shade700, fontSize: 11.5, fontWeight: FontWeight.w600),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
                                                 if (isIncomeActive) ...[
                                                   const SizedBox(width: 4),
                                                   Container(

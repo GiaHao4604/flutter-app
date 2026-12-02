@@ -926,22 +926,23 @@ class _AISearchScreenState extends State<AISearchScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.near_me_rounded, size: 18, color: Color(0xFF0F766E)),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Đồ tặng mới quanh bạn',
-                        style: GoogleFonts.beVietnamPro(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87),
-                      ),
-                      if (_userDistrict != null) ...[
-                        const SizedBox(width: 4),
-                        Text(
-                          '($_userDistrict)',
-                          style: GoogleFonts.beVietnamPro(fontSize: 12, color: Colors.grey.shade600),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.near_me_rounded, size: 18, color: Color(0xFF0F766E)),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            _userDistrict != null
+                                ? 'Đồ tặng mới quanh bạn ($_userDistrict)'
+                                : 'Đồ tặng mới quanh bạn',
+                            style: GoogleFonts.beVietnamPro(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
                   TextButton(
                     onPressed: () {

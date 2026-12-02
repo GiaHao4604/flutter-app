@@ -430,7 +430,9 @@ class _TransactionStatusScreenState extends State<TransactionStatusScreen> {
               trailingWidget: (!isStep2Done && status != 'cancelled')
                   ? Padding(
                       padding: const EdgeInsets.only(top: 8.0),
-                      child: Row(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           if (isGiver)
                             ElevatedButton.icon(
@@ -443,7 +445,6 @@ class _TransactionStatusScreenState extends State<TransactionStatusScreen> {
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                               ),
                             ),
-                          const SizedBox(width: 8),
                           OutlinedButton(
                             onPressed: _cancelTransaction,
                             style: OutlinedButton.styleFrom(
