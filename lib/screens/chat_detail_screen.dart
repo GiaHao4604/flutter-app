@@ -341,11 +341,14 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             .whereType<Map<String, dynamic>>()
             .map((item) => ChatMessage.fromJson(item, widget.currentUserId))
             .toList();
+        _isLoading = false;
       });
-      _scrollToBottom();
+      _scrollToBottom(immediate: true);
+    } else {
+      setState(() => _isLoading = false);
     }
-    setState(() => _isLoading = false);
-    _loadTransaction(); // Tự động nhận diện món đồ và cập nhật banner giao dịch
+    await _loadTransaction(); // Tự động nhận diện món đồ và cập nhật banner giao dịch
+    _scrollToBottom(immediate: true);
   }
 
   Future<void> _markSeen() async {
@@ -353,15 +356,26 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     await _apiService.markMessagesSeen(_conversationId!);
   }
 
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+  void _scrollToBottom({bool immediate = false}) {
+    void doScroll() {
+      if (!mounted || !_scrollController.hasClients) return;
+      final target = _scrollController.position.maxScrollExtent;
+      if (immediate) {
+        _scrollController.jumpTo(target);
+      } else {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
+          target,
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
       }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      doScroll();
+      Future.delayed(const Duration(milliseconds: 120), () {
+        WidgetsBinding.instance.addPostFrameCallback((_) => doScroll());
+      });
     });
   }
 
@@ -1353,11 +1367,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     }
     final formattedEstPrice = '${_formatVnd(estAmount)}đ';
 
+    final isCompletedTx = status == 'completed';
     String statusBadge;
     Color statusBadgeColor;
-    if (status == 'completed') {
+    if (isCompletedTx) {
       statusBadge = '✨ Đã hoàn thành';
-      statusBadgeColor = const Color(0xFF16A34A);
+      statusBadgeColor = Colors.grey.shade600;
     } else if (status == 'confirmed' || status == 'delivering') {
       statusBadge = '🚚 Đang hẹn lấy';
       statusBadgeColor = const Color(0xFF0F766E);
@@ -1373,9 +1388,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       margin: const EdgeInsets.fromLTRB(14, 8, 14, 6),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isCompletedTx ? Colors.grey.shade100 : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200, width: 1.2),
+        border: Border.all(color: isCompletedTx ? Colors.grey.shade300 : Colors.grey.shade200, width: 1.2),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -2437,12 +2452,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       width: 290,
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isCompleted ? Colors.grey.shade100 : Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF86EFAC), width: 1.5),
+        border: Border.all(color: isCompleted ? Colors.grey.shade300 : const Color(0xFF86EFAC), width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+            color: (isCompleted ? Colors.grey : const Color(0xFF16A34A)).withValues(alpha: 0.12),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -2454,11 +2469,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           // Header Thẻ Hẹn
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0xFF0F766E), Color(0xFF16A34A)],
+                colors: isCompleted
+                    ? [Colors.grey.shade500, Colors.grey.shade600]
+                    : const [Color(0xFF0F766E), Color(0xFF16A34A)],
               ),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             ),
             child: Row(
               children: [
@@ -2477,7 +2494,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    'Đang hẹn',
+                    isCompleted ? 'Đã nhận' : 'Đang hẹn',
                     style: GoogleFonts.beVietnamPro(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
                   ),
                 ),
