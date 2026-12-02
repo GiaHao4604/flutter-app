@@ -254,6 +254,23 @@ async function testConnection() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS feedbacks (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id INT UNSIGNED NOT NULL,
+        topic VARCHAR(100) NOT NULL,
+        rating VARCHAR(50) DEFAULT NULL,
+        content TEXT NOT NULL,
+        image_url VARCHAR(255) DEFAULT NULL,
+        status ENUM('pending','responded') NOT NULL DEFAULT 'pending',
+        admin_reply TEXT DEFAULT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY fk_feedback_user (user_id),
+        CONSTRAINT fk_feedback_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
         // Dọn dẹp vĩnh viễn toàn bộ các bài đăng cũ có status = 'deleted'
     try {
       await pool.query("DELETE FROM items WHERE status = 'deleted'");
