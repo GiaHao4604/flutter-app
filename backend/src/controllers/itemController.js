@@ -21,13 +21,11 @@ const {
 // Khởi tạo Gemini AI bằng API Key trong file .env
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || 'MISSING_API_KEY');
 
-// Khôi phục đúng danh sách model Gemini hoạt động ổn định trên API Key hiện tại
+// Danh sách model Gemini Vision nhanh & ổn định (đã loại bỏ model lỗi để không mất thời gian thử lại)
 const CANDIDATE_MODELS = [
   'gemini-3.1-flash-lite',
   'gemini-flash-lite-latest',
-  'gemini-3.8-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-flash-latest'
+  'gemini-3.5-flash-lite'
 ];
 
 // Ghi nhớ model chạy nhanh/ổn định gần nhất & tạm bỏ qua model lỗi (404/429) trong 5 phút
@@ -377,7 +375,7 @@ exports.aiClassify = async (req, res) => {
   try {
     let classificationResult = null;
 
-    for (const modelName of CANDIDATE_MODELS) {
+    for (const modelName of getOrderedCandidateModels()) {
       try {
         console.log(`[aiClassify] Đang nhận diện & thẩm định ảnh bằng model ${modelName}...`);
         const model = genAI.getGenerativeModel({ model: modelName });
@@ -444,7 +442,7 @@ exports.aiClassify = async (req, res) => {
         ];
 
         const aiPromise = model.generateContent(parts);
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), 25000));
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), 15000));
         const result = await Promise.race([aiPromise, timeoutPromise]);
 
         const rawText = result.response.text();

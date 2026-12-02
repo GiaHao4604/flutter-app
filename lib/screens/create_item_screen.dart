@@ -130,9 +130,9 @@ class _CreateItemScreenState extends State<CreateItemScreen> with SingleTickerPr
       final picker = ImagePicker();
       final pickedFile = await picker.pickImage(
         source: ImageSource.camera,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 80,
+        maxWidth: 720,
+        maxHeight: 720,
+        imageQuality: 65,
       );
       if (pickedFile != null) {
         final bytes = await pickedFile.readAsBytes();
