@@ -1346,6 +1346,7 @@ exports.aiSearchByImage = async (req, res) => {
       let aiSelectedIds = [];
       let aiRelatedIds = [];
       let aiSucceeded = false;
+      let lastAiError = '';
 
       // 1. Prompt siêu gọn CHỈ nhận diện vật thể trong ảnh (KHÔNG gửi catalog kho đồ -> giảm 95% token và thời gian chờ!)
       const prompt = `Nhìn ảnh và cho biết ngắn gọn bằng tiếng Việt:
@@ -1369,6 +1370,7 @@ Bắt buộc trả về duy nhất JSON: {"item": "<tên>", "cat": "<loại>"}`;
             break;
           }
         } catch (err) {
+          lastAiError = `${modelName}: ${err.message}`;
           markModelFailure(modelName, err.message);
           console.warn(`[AI Visual Recognition Warning on ${modelName}]:`, err.message);
         }
@@ -1381,6 +1383,7 @@ Bắt buộc trả về duy nhất JSON: {"item": "<tên>", "cat": "<loại>"}`;
             success: false,
             code: 'AI_UNAVAILABLE',
             message: 'Trợ lý AI nhận diện ảnh đang bận hoặc ảnh chưa rõ nét, bạn vui lòng thử lại nhé!',
+            debug_error: lastAiError || 'EMPTY_PARSED_ITEM',
           },
         };
       }
