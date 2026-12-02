@@ -21,11 +21,11 @@ const {
 // Khởi tạo Gemini AI bằng API Key trong file .env
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || 'MISSING_API_KEY');
 
-// Danh sách model Gemini Vision nhanh & ổn định (đã loại bỏ model lỗi để không mất thời gian thử lại)
+// Danh sách model Gemini Vision sắp xếp theo tốc độ thực tế (1.8s -> 3.5s)
 const CANDIDATE_MODELS = [
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
   'gemini-flash-lite-latest',
-  'gemini-3.5-flash-lite'
+  'gemini-3.1-flash-lite'
 ];
 
 // Ghi nhớ model chạy nhanh/ổn định gần nhất & tạm bỏ qua model lỗi (404/429) trong 5 phút
@@ -365,6 +365,7 @@ function cleanDescriptionText(rawDesc) {
 
 // 1. API Nhận diện & Kiểm định chất lượng ảnh (Tự động điền Form Đăng bài & Ước tính giá trị)
 exports.aiClassify = async (req, res) => {
+  const startTs = Date.now();
   const primaryFile = req.files?.image ? req.files.image[0] : (req.file || null);
   const detailFile = req.files?.detail_image ? req.files.detail_image[0] : null;
 
@@ -373,85 +374,64 @@ exports.aiClassify = async (req, res) => {
   }
 
   try {
+    // Cache kết quả theo SHA-256 của ảnh để quét lại cùng ảnh trả về tức thì (<50ms)
+    const hash = crypto.createHash('sha256');
+    if (primaryFile.buffer) hash.update(primaryFile.buffer);
+    if (detailFile?.buffer) hash.update(detailFile.buffer);
+    const classifyCacheKey = `cls:${hash.digest('hex').slice(0, 24)}`;
+    const cachedClassify = getCachedAiSearch(classifyCacheKey);
+    if (cachedClassify) {
+      console.log(`[aiClassify Cache Hit in ${Date.now() - startTs}ms]`);
+      return res.json(cachedClassify);
+    }
+
     let classificationResult = null;
+
+    const prompt = `Thẩm định nhanh đồ cũ từ ảnh bằng tiếng Việt.
+- Chỉ trả {"error":"INVALID_IMAGE"} nếu ảnh tối đen/che ống kính/tường sàn trống không có đồ vật.
+- Soi logo/tem mác trên ảnh để đọc đúng brand & model (để "" nếu không thấy).
+- identified_product: Tên món đồ (kèm brand nếu nhận diện được, vd "Chuột Logitech", "Laptop Dell", "Quạt đứng Senko").
+- suggested_category: Chọn đúng 1: ["Thời trang","Điện tử","Gia dụng","Sách & Học tập","Nội thất","Đồ chơi & Mẹ bé","Khác"].
+- description: 1-2 câu ngắn (<30 từ): loại & màu + hao mòn/bụi/xước thực tế + đánh giá tổng thể. Không đọc chữ trên màn hình.
+- condition_state: Chọn đúng 1: ["Mới 100%","Như mới (95%)","Còn rất tốt","Khá tốt (Đã dùng)","Có trầy xước","Cần sửa nhẹ"].
+- estimated_value: Số nguyên VNĐ ước tính thanh lý hợp lý.
+- pricing_basis: 1 câu ngắn giải thích giá.
+- confidence: "HIGH" hoặc "MEDIUM".
+Trả về JSON: {"identified_product":"","brand":"","model":"","suggested_category":"","description":"","condition_state":"","estimated_value":0,"pricing_basis":"","confidence":"HIGH"}`;
+
+    const primaryPart = primaryFile.buffer
+      ? bufferToGenerativePart(primaryFile.buffer, primaryFile.mimetype, primaryFile.originalname)
+      : fileToGenerativePart(primaryFile.path, primaryFile.mimetype);
+    const detailPart = detailFile
+      ? (detailFile.buffer
+          ? bufferToGenerativePart(detailFile.buffer, detailFile.mimetype, detailFile.originalname)
+          : fileToGenerativePart(detailFile.path, detailFile.mimetype))
+      : null;
+
+    const parts = [
+      primaryPart,
+      ...(detailPart ? [detailPart] : []),
+      prompt
+    ];
 
     for (const modelName of getOrderedCandidateModels()) {
       try {
         console.log(`[aiClassify] Đang nhận diện & thẩm định ảnh bằng model ${modelName}...`);
         const model = genAI.getGenerativeModel({ model: modelName });
 
-        const prompt = `
-          Bạn là chuyên gia thẩm định thị giác AI cho nền tảng cho tặng LắcKy.
-          Hãy quan sát thật kỹ (các) hình ảnh được đính kèm và nhận diện ĐÚNG đồ vật trung tâm trong ảnh (ví dụ: Laptop, Chuột máy tính, Bàn phím, Điện thoại, Quạt, Nồi cơm, Bàn ghế, Quần áo, Sách...).
-          TUYỆT ĐỐI KHÔNG ĐƯỢC BỊA ĐẶT đồ vật không có trong ảnh.
-
-          QUY TẮC THẨM ĐỊNH:
-          1. Chỉ báo {"error": "INVALID_IMAGE"} khi ảnh hoàn toàn tối đen 100%, bị che kín ống kính hoặc chỉ chụp mặt tường/sàn nhà trống trơn không có bất kỳ đồ vật nào.
-          2. Khi có đồ vật, hãy nhận diện thật chính xác và CHỦ ĐỘNG SOI KỸ LOGO / TEM MÁC / CHỮ IN trên cả ảnh toàn thân và ảnh chi tiết để đọc tên thương hiệu:
-             - "identified_product": Tên chính xác của đồ vật KÈM THƯƠNG HIỆU nếu nhận diện được (Ví dụ: "Laptop Lenovo ThinkPad", "Chuột không dây Logitech", "Quạt đứng Senko", "Điện thoại Samsung Galaxy", "Nồi cơm điện Sharp", "Áo khoác Nike"...).
-             - "brand": Tên thương hiệu chuẩn (viết hoa chữ cái đầu, ví dụ: "Logitech", "Dell", "HP", "Lenovo", "Asus", "Apple", "Samsung", "Xiaomi", "Senko", "Toshiba", "Lock&Lock", "Nike", "Adidas"...). Soi kỹ logo/chữ dập nổi/tem nhãn/kiểu dáng đặc trưng; chỉ để "" nếu thực sự là đồ không nhãn hiệu hoặc không thể nhận biết.
-             - "model": Mã model/dòng sản phẩm nếu đọc được từ tem mác hoặc nhận diện chắc chắn (hoặc "").
-             - "suggested_category": Chọn 1 trong 7 danh mục: ["Thời trang", "Điện tử", "Gia dụng", "Sách & Học tập", "Nội thất", "Đồ chơi & Mẹ bé", "Khác"].
-             - "description": Mô tả siêu ngắn gọn, trung thực (1-2 câu, dưới 35 từ) TUÂN THỦ CÔNG THỨC 3 VẾ:
-                 + VẾ 1 (Tên & Màu sắc): Loại đồ vật + màu sắc/chất liệu chính.
-                 + VẾ 2 (Chi tiết ngoại quan, hao mòn & nguyên nhân thực tế):
-                     * Chuột/Bàn phím: phím mờ nhẹ do gõ nhiều, bề mặt bóng nhẹ do ma sát ngón tay, khe phím bám bụi qua thời gian sử dụng, đèn LED bàn phím/nút nguồn sáng đều...
-                     * Quạt/Gia dụng: cánh và lồng quạt bám bụi do để lâu, lồng sắt gỉ sét nhẹ theo thời gian, các nút bấm và dây cắm nguyên vẹn...
-                     * Điện thoại/Laptop: màn hình hiển thị sáng đẹp HOẶC phát hiện sọc màn hình (sọc xanh, sọc hồng, sọc trắng), chảy mực góc, nứt kính, viền xước dăm...
-                     * Quần áo/Nội thất: cổ áo ngả màu nhẹ do giặt nhiều, mặt bàn có vết ố nước...
-                 + VẾ 3 (Đánh giá tổng thể): Kết luận ngắn "Tổng thể còn rất tốt / khá / trung bình, hoạt động ổn định / cần lau chùi / cần sửa nhẹ."
-                 + ĐIỀU CẤM KỴ: TUYỆT ĐỐI KHÔNG đọc hay mô tả nội dung hiển thị trên màn hình (không nhắc tên app, IDE, Visual Studio, Chrome, Zalo, YouTube, file code, video...).
-             - "condition_state": Đánh giá công tâm, đa dạng theo đúng thực tế ảnh chụp (KHÔNG tự mặc định "Có trầy xước" cho mọi đồ cũ), chọn ĐÚNG 1 trong 6 mức sau:
-                 + "Mới 100%": Đồ mới tinh, còn nguyên hộp/tem mác, chưa qua sử dụng.
-                 + "Như mới (95%)": Đã bóc/dùng rất ít, bề mặt sạch đẹp gần như mới.
-                 + "Còn rất tốt": Đã qua sử dụng nhưng còn nguyên vẹn, sạch sẽ, thẩm mỹ đẹp, hao mòn rất ít.
-                 + "Khá tốt (Đã dùng)": Có dấu hiệu cũ nhẹ tự nhiên theo thời gian (sách hơi quăn mép/ngả màu nhẹ, quần áo hơi nhăn/bạc nhẹ, bụi nhẹ có thể lau chùi), vẫn dùng tốt bình thường.
-                 + "Có trầy xước": CHỈ chọn khi thấy rõ vết trầy xước, xước dăm nhiều, cấn móp hoặc bong tróc sơn trên bề mặt cứng (đồ điện tử, nhựa, kim loại, gỗ). KHÔNG dùng nhãn này cho sách giấy hoặc quần áo.
-                 + "Cần sửa nhẹ": Màn hình bị sọc, nứt kính, chảy mực, mất nút bấm, rách nặng, gãy mẻ chi tiết hoặc cần sửa chữa.
-             - "estimated_value": Con số VNĐ nguyên dương ước tính giá trị đồ cũ thanh lý hợp lý (nếu có bám bụi/ố nhẹ/bóng bề mặt thì trừ hao 15%-30%; nếu bị sọc màn hình/chảy mực/nứt kính thì tự động trừ 60%-80% chỉ tính giá trị linh kiện).
-             - "pricing_basis": 1 câu cực ngắn giải thích lý do định giá (ví dụ: "Thiết bị hoạt động tốt, phím có đèn LED" hoặc "Điện thoại bị sọc màn hình, định giá theo linh kiện").
-             - "confidence": "HIGH" hoặc "MEDIUM".
-
-          BẮT BUỘC TRẢ VỀ DUY NHẤT MỘT KHỐI JSON:
-          {
-            "identified_product": "<Tên chính xác>",
-            "brand": "<Thương hiệu>",
-            "model": "<Model>",
-            "suggested_category": "<Danh mục>",
-            "description": "<Mô tả ngắn 3 vế>",
-            "condition_state": "<Tình trạng>",
-            "estimated_value": <Số nguyên VNĐ>,
-            "pricing_basis": "<Cơ sở định giá>",
-            "confidence": "HIGH"
-          }
-        `;
-
-        const primaryPart = primaryFile.buffer
-          ? bufferToGenerativePart(primaryFile.buffer, primaryFile.mimetype, primaryFile.originalname)
-          : fileToGenerativePart(primaryFile.path, primaryFile.mimetype);
-        const detailPart = detailFile
-          ? (detailFile.buffer
-              ? bufferToGenerativePart(detailFile.buffer, detailFile.mimetype, detailFile.originalname)
-              : fileToGenerativePart(detailFile.path, detailFile.mimetype))
-          : null;
-
-        const parts = [
-          primaryPart,
-          ...(detailPart ? [detailPart] : []),
-          prompt
-        ];
-
         const aiPromise = model.generateContent(parts);
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), 15000));
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), 12000));
         const result = await Promise.race([aiPromise, timeoutPromise]);
 
         const rawText = result.response.text();
-        console.log(`[aiClassify AI Response on ${modelName}]:\n`, rawText);
+        console.log(`[aiClassify AI Response on ${modelName} in ${Date.now() - startTs}ms]:\n`, rawText);
         const parsedData = extractJsonFromText(rawText);
 
         if (!parsedData) {
           throw new Error('Could not parse JSON from AI response');
         }
+
+        markModelSuccess(modelName);
 
         if (parsedData.error === 'INVALID_IMAGE') {
           return res.status(400).json({
@@ -499,11 +479,14 @@ exports.aiClassify = async (req, res) => {
 
         break;
       } catch (aiErr) {
+        markModelFailure(modelName, aiErr.message);
         console.warn(`[aiClassify Warning on ${modelName}]:`, aiErr.message);
       }
     }
 
+    let usedFallback = false;
     if (!classificationResult) {
+      usedFallback = true;
       // Nếu AI tạm thời quá tải/timeout chứ không phải ảnh đen/trống, cho phép người dùng tự điền ở bước 3
       classificationResult = {
         identified_product: 'Món đồ chia sẻ',
@@ -518,10 +501,14 @@ exports.aiClassify = async (req, res) => {
       };
     }
 
-    res.json({
+    const payload = {
       success: true,
       data: classificationResult
-    });
+    };
+    if (!usedFallback) {
+      setCachedAiSearch(classifyCacheKey, payload);
+    }
+    res.json(payload);
   } catch (err) {
     console.error('[aiClassify Error]', err);
     res.status(500).json({ success: false, message: 'Lỗi server khi nhận diện ảnh' });
