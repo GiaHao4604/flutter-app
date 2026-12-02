@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
@@ -85,8 +86,8 @@ class PostApiService {
         ));
       }
 
-      final streamedResponse = await request.send().timeout(const Duration(seconds: 25));
-      final response = await http.Response.fromStream(streamedResponse);
+      final streamedResponse = await request.send().timeout(const Duration(seconds: 60));
+      final response = await http.Response.fromStream(streamedResponse).timeout(const Duration(seconds: 60));
       final json = jsonDecode(response.body);
 
       if (response.statusCode >= 200 && response.statusCode < 300 && json['success'] == true) {
@@ -103,8 +104,20 @@ class PostApiService {
         code: json['code']?.toString(),
         data: null,
       );
+    } on TimeoutException {
+      return (
+        success: false,
+        message: 'Máy chủ đang xử lý chậm hoặc vừa khởi động lại. Bạn vui lòng bấm thử lại nhé!',
+        code: 'NETWORK_ERROR',
+        data: null,
+      );
     } catch (e) {
-      return (success: false, message: e.toString(), code: 'NETWORK_ERROR', data: null);
+      return (
+        success: false,
+        message: 'Không thể kết nối máy chủ (${e.toString()}). Vui lòng thử lại!',
+        code: 'NETWORK_ERROR',
+        data: null,
+      );
     }
   }
 

@@ -192,7 +192,11 @@ class _CreateItemScreenState extends State<CreateItemScreen> with SingleTickerPr
         setState(() {
           _step = 1;
         });
-        _showInvalidImageDialog(result.message);
+        if (result.code == 'NETWORK_ERROR') {
+          AppToast.showError(context, result.message);
+        } else {
+          _showInvalidImageDialog(result.message);
+        }
         return;
       }
 
