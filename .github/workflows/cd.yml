@@ -10,6 +10,8 @@ on:
 jobs:
   build-apk:
     name: Build Release APK
+    permissions:
+      contents: write
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -30,3 +32,11 @@ jobs:
           name: lacky-app-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
+      - name: Publish direct APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: LắcKy Android APK (Mới nhất)
+          body: Tải trực tiếp file cài đặt `app-release.apk` cho Android (đã kết nối server `https://lacky-app.onrender.com`).
+          make_latest: true
+          files: build/app/outputs/flutter-apk/app-release.apk
