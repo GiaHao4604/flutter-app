@@ -793,6 +793,25 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     }
 
     if (!message.isDeleted && message.text != null && message.text!.startsWith('[APPOINTMENT_CARD]:')) {
+      int? currentTransId;
+      try {
+        final parsed = jsonDecode(message.text!.replaceFirst('[APPOINTMENT_CARD]:', ''));
+        currentTransId = int.tryParse(parsed['transaction_id']?.toString() ?? '');
+      } catch (_) {}
+      if (currentTransId != null && currentTransId > 0) {
+        final hasNewerAppointment = _messages.skip(index + 1).any((m) {
+          if (m.isDeleted || m.text == null || !m.text!.startsWith('[APPOINTMENT_CARD]:')) return false;
+          try {
+            final p = jsonDecode(m.text!.replaceFirst('[APPOINTMENT_CARD]:', ''));
+            return int.tryParse(p['transaction_id']?.toString() ?? '') == currentTransId;
+          } catch (_) {
+            return false;
+          }
+        });
+        if (hasNewerAppointment) {
+          return const SizedBox.shrink();
+        }
+      }
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
