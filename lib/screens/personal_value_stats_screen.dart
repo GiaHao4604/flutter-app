@@ -1109,8 +1109,11 @@ class _PersonalValueStatsScreenState extends State<PersonalValueStatsScreen> {
   Widget _buildPieChartView(List<_CategoryStat> categoryList) {
     final activeColor = _currentMode == StatsMode.giving ? const Color(0xFFEC4899) : const Color(0xFF0F766E);
 
-    return Column(
-      children: [
+    return SizedBox(
+      width: double.infinity,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
         const SizedBox(height: 10),
         // Vùng vẽ Biểu đồ Tròn Donut
         SizedBox(
@@ -1173,7 +1176,8 @@ class _PersonalValueStatsScreenState extends State<PersonalValueStatsScreen> {
             }).toList(),
           ),
         const SizedBox(height: 6),
-      ],
+        ],
+      ),
     );
   }
 

@@ -148,6 +148,15 @@ function setCachedAiSearch(cacheKey, payload) {
   });
 }
 
+function getSameCategorySuggestions(allItems, targetCategory, excludeItems = [], limit = 10) {
+  const cat = String(targetCategory || '').trim().toLowerCase();
+  if (!cat || cat === 'tất cả') return [];
+  const excludedIds = new Set((excludeItems || []).map(i => Number(i.id)));
+  return allItems
+    .filter(item => !excludedIds.has(Number(item.id)) && String(item.category || '').trim().toLowerCase() === cat)
+    .slice(0, limit);
+}
+
 // Tạo danh sách kho đồ gọn nhẹ gửi cho AI (lược trường rỗng để giảm ~50% input tokens nhưng vẫn giữ đủ thông tin phân biệt kiểu dáng)
 function buildCompactCatalog(allItems, maxDescLen = 110) {
   return allItems.slice(0, 60).map(item => {
@@ -1112,7 +1121,7 @@ exports.aiSearch = async (req, res) => {
         is_fallback: instantMatched.length === 0,
         total_found: instantMatched.length,
         data: instantMatched,
-        suggested_items: allItems.slice(0, 10),
+        suggested_items: getSameCategorySuggestions(allItems, filters.category, instantMatched, 10),
       };
       setCachedAiSearch(textCacheKey, fastPayload);
       console.log(`[AI Search Instant Engine in ${Date.now() - startTs}ms]: "${trimmedQuery}" -> ${instantMatched.length} items`);
@@ -1255,7 +1264,7 @@ JSON:{"ids":[],"msg":"","kw":"","cat":"","loc":"","price":""}`;
         is_fallback: matchedResults.length === 0,
         total_found: matchedResults.length,
         data: matchedResults,
-        suggested_items: allItems.slice(0, 10)
+        suggested_items: getSameCategorySuggestions(allItems, filters.category, matchedResults, 10)
       };
 
       if (aiSelectedIds !== null) {
@@ -1462,7 +1471,7 @@ Bắt buộc trả về duy nhất JSON: {"item": "<tên>", "cat": "<loại>"}`;
           total_found: finalMatched.length,
           data: finalMatched,
           related_items: relatedResults,
-          suggested_items: allItems.slice(0, 10),
+          suggested_items: getSameCategorySuggestions(allItems, detectedCategory, finalMatched, 10),
         }
       };
     };

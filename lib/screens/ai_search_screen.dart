@@ -249,7 +249,12 @@ class _AISearchScreenState extends State<AISearchScreen> {
       _visualSearchFailed = false;
       _aiFilters = null;
       _allItems = matched;
-      _suggestedItems = _catalogItems.take(10).toList();
+      _suggestedItems = _selectedCategory != 'Tất cả'
+          ? _catalogItems
+              .where((item) => (item['category'] ?? '').toString() == _selectedCategory && !matched.any((m) => m['id'] == item['id']))
+              .take(10)
+              .toList()
+          : [];
     });
   }
 
@@ -297,7 +302,7 @@ class _AISearchScreenState extends State<AISearchScreen> {
             _aiFilters = data['filters'];
             _aiSummary = data['ai_summary']?.toString();
             _allItems = data['data'] ?? [];
-            _suggestedItems = data['suggested_items'] ?? _catalogItems.take(10).toList();
+            _suggestedItems = data['suggested_items'] is List ? data['suggested_items'] : [];
           });
         }
       }
@@ -375,14 +380,14 @@ class _AISearchScreenState extends State<AISearchScreen> {
           _allItems = data['data'] is List ? data['data'] as List : [];
           _suggestedItems = data['suggested_items'] is List
               ? data['suggested_items'] as List
-              : _catalogItems.take(10).toList();
+              : [];
         });
       } else {
         setState(() {
           _visualSearchFailed = true;
           _aiSummary = result.message;
           _allItems = [];
-          _suggestedItems = _catalogItems.take(6).toList();
+          _suggestedItems = [];
         });
         AppToast.showError(context, result.message);
       }
@@ -393,7 +398,7 @@ class _AISearchScreenState extends State<AISearchScreen> {
           _visualSearchFailed = true;
           _aiSummary = 'Không thể phân tích hình ảnh lúc này. Bạn bấm Thử lại nhé!';
           _allItems = [];
-          _suggestedItems = _catalogItems.take(6).toList();
+          _suggestedItems = [];
         });
         AppToast.showError(context, 'Lỗi tìm kiếm bằng hình ảnh');
       }
@@ -1644,7 +1649,9 @@ class _AISearchScreenState extends State<AISearchScreen> {
                 const Icon(Icons.auto_awesome, size: 16, color: Color(0xFF0F766E)),
                 const SizedBox(width: 6),
                 Text(
-                  'Gợi ý các món đồ đang có sẵn trên LắcKy',
+                  (_aiFilters?['category'] != null && _aiFilters!['category'].toString().isNotEmpty && _aiFilters!['category'] != 'Tất cả')
+                      ? 'Đồ ${_aiFilters!['category']} khác đang có sẵn trên LắcKy'
+                      : 'Gợi ý cùng danh mục đang có sẵn trên LắcKy',
                   style: GoogleFonts.beVietnamPro(fontSize: 13.5, fontWeight: FontWeight.bold, color: Colors.black87),
                 ),
               ],
