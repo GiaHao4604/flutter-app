@@ -276,7 +276,7 @@ async function testConnection() {
       await pool.query("DELETE FROM items WHERE status = 'deleted'");
     } catch (_) {}
 
-    console.log('[db] Auto-migration: Đã đảm bảo tất cả bảng ReConnect, Chat, Transactions, Notifications & OTPs tồn tại.');
+    console.log('[db] Auto-migration: Đã đảm bảo tất cả bảng LắcKy, Chat, Transactions, Notifications & OTPs tồn tại.');
 
   } catch (e) {
     console.error('[db] Error ensuring tables:', e);

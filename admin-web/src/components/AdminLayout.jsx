@@ -189,7 +189,7 @@ const AdminLayout = () => {
                 alt="LắcKy Logo"
                 className="w-8 h-8 rounded-lg object-cover border border-white/25 shrink-0"
               />
-              <span className="logo-brand-text">Admin</span>
+              <span className="logo-brand-text">LắcKy Admin</span>
             </div>
 
             <button 

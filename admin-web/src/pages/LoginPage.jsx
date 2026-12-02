@@ -103,7 +103,7 @@ const LoginPage = () => {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@reconnect.com"
+                  placeholder="admin@lacky.vn"
                   required
                   autoFocus
                   className="login-input"
