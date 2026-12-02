@@ -586,7 +586,7 @@ const { recordAuditLog } = require('../utils/auditLogger');
         u.name as author_name,
         u.email as author_email,
         u.avatar_url as author_avatar,
-        u.phone as author_phone,
+        u.phone_number as author_phone,
         COALESCE(rep.pending_reports_count, 0) as pending_reports_count,
         rep.report_reasons,
         rep.latest_report_time,
