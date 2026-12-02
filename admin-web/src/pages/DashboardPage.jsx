@@ -212,7 +212,7 @@ const DashboardPage = () => {
               <span>Bài đăng</span>
             </div>
             <div className="legend-item">
-              <span className="dot-grey"></span>
+              <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: '#10b981' }}></span>
               <span>Giao dịch</span>
             </div>
           </div>
