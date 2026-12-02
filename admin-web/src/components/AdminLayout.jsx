@@ -184,16 +184,11 @@ const AdminLayout = () => {
           {/* Khối Logo */}
           <div className="sidebar-logo-box">
             <div className="flex items-center gap-2.5">
-              <div className="logo-leaf-icon">
-                <svg 
-                  xmlns="http://www.w3.org/2000/svg" 
-                  viewBox="0 0 24 24" 
-                  fill="currentColor" 
-                  className="w-5 h-5"
-                >
-                  <path d="M21 3C11.5 3 4.5 10 4.5 19.5c0 .3.02.6.05.9L3 21.9l1.5-1.5c.3.03.6.05.9.05C15 20.5 22 13.5 22 4a1 1 0 0 0-1-1zm-9.9 14.9c-2.3-2.3-3.6-5.4-3.6-8.7 3.3 0 6.4 1.3 8.7 3.6-2 3.1-4.1 5.1-5.1 5.1z"/>
-                </svg>
-              </div>
+              <img
+                src="/logo.jpg"
+                alt="LắcKy Logo"
+                className="w-8 h-8 rounded-lg object-cover border border-white/25 shrink-0"
+              />
               <span className="logo-brand-text">Admin</span>
             </div>
 

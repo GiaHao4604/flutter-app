@@ -1,14 +1,15 @@
 /* ==========================================================
-   RECONNECT ADMIN - TRANG ĐĂNG NHẬP (LOGIN PAGE)
+   LẮCKY ADMIN - TRANG ĐĂNG NHẬP (LOGIN PAGE)
+   Đồng bộ màu xanh teal & thẻ trắng với ứng dụng di động LắcKy
    ========================================================== */
 
 .login-page-root {
   min-height: 100vh;
-  background: radial-gradient(circle at top right, #042f2e 0%, #0f172a 60%, #020617 100%);
+  background: linear-gradient(135deg, #0D7377 0%, #0F766E 55%, #0A5C5A 100%);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 20px 16px;
   position: relative;
   overflow: hidden;
 }
@@ -16,24 +17,24 @@
 /* Hiệu ứng hào quang trang trí */
 .glow-circle-top {
   position: absolute;
-  top: -100px;
-  left: -100px;
-  width: 400px;
-  height: 400px;
+  top: -120px;
+  left: -120px;
+  width: 420px;
+  height: 420px;
   border-radius: 50%;
-  background-color: rgba(20, 184, 166, 0.12);
+  background-color: rgba(255, 255, 255, 0.08);
   filter: blur(80px);
   pointer-events: none;
 }
 
 .glow-circle-bottom {
   position: absolute;
-  bottom: -100px;
-  right: -100px;
-  width: 400px;
-  height: 400px;
+  bottom: -120px;
+  right: -120px;
+  width: 420px;
+  height: 420px;
   border-radius: 50%;
-  background-color: rgba(16, 185, 129, 0.12);
+  background-color: rgba(16, 185, 129, 0.16);
   filter: blur(80px);
   pointer-events: none;
 }
@@ -49,25 +50,32 @@
 /* Logo & Tiêu đề */
 .login-header-block {
   text-align: center;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 
-.login-shield-icon {
-  width: 60px;
-  height: 60px;
-  border-radius: 18px;
-  background-color: rgba(13, 148, 136, 0.2);
-  border: 1px solid rgba(45, 212, 191, 0.3);
-  color: #2dd4bf;
+.login-clover-logo {
+  width: 78px;
+  height: 78px;
+  border-radius: 9999px;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.35);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 14px;
-  box-shadow: 0 8px 24px rgba(13, 148, 136, 0.2);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  background-color: #0D7377;
+}
+
+.login-clover-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .login-app-title {
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 800;
   color: #ffffff;
   letter-spacing: -0.02em;
@@ -81,38 +89,37 @@
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 9999px;
-  background-color: rgba(20, 184, 166, 0.15);
-  color: #2dd4bf;
-  border: 1px solid rgba(20, 184, 166, 0.3);
+  background-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .login-app-desc {
-  font-size: 13px;
-  color: #94a3b8;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.88);
   margin-top: 6px;
 }
 
-/* Thẻ Form đăng nhập */
+/* Thẻ Form đăng nhập màu trắng đồng bộ với app */
 .login-card {
-  background-color: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(51, 65, 85, 0.6);
+  background-color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.9);
   border-radius: 24px;
   padding: 28px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.22);
 }
 
 .login-card-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: #ffffff;
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
 }
 
 .login-card-subtitle {
-  font-size: 12px;
-  color: #94a3b8;
+  font-size: 12.5px;
+  color: #64748b;
   margin-top: 4px;
   margin-bottom: 20px;
 }
@@ -121,10 +128,10 @@
 .login-error-alert {
   padding: 12px 16px;
   border-radius: 12px;
-  background-color: rgba(244, 63, 94, 0.12);
-  border: 1px solid rgba(244, 63, 94, 0.3);
-  color: #fda4af;
-  font-size: 12px;
+  background-color: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  font-size: 12.5px;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -140,7 +147,7 @@
   display: block;
   font-size: 11px;
   font-weight: 700;
-  color: #cbd5e1;
+  color: #334155;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 6px;
@@ -155,25 +162,30 @@
   left: 14px;
   top: 50%;
   transform: translateY(-50%);
-  color: #94a3b8;
+  color: #64748b;
   pointer-events: none;
 }
 
 .login-input {
   width: 100%;
   padding: 11px 14px 11px 40px;
-  background-color: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(51, 65, 85, 0.8);
+  background-color: #f8fafc;
+  border: 1.5px solid #e2e8f0;
   border-radius: 12px;
   font-size: 14px;
-  color: #ffffff;
+  color: #0f172a;
   outline: none;
   transition: all 0.15s ease;
 }
 
+.login-input::placeholder {
+  color: #94a3b8;
+}
+
 .login-input:focus {
-  border-color: #14b8a6;
-  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2);
+  background-color: #ffffff;
+  border-color: #0D7377;
+  box-shadow: 0 0 0 3px rgba(13, 115, 119, 0.15);
 }
 
 .toggle-password-btn {
@@ -181,14 +193,14 @@
   right: 14px;
   top: 50%;
   transform: translateY(-50%);
-  color: #94a3b8;
+  color: #64748b;
   background: transparent;
   border: none;
   cursor: pointer;
 }
 
 .toggle-password-btn:hover {
-  color: #ffffff;
+  color: #0D7377;
 }
 
 /* Nút Submit */
@@ -196,14 +208,14 @@
   width: 100%;
   margin-top: 8px;
   padding: 12px 16px;
-  background-color: #0d9488;
+  background: linear-gradient(135deg, #0D7377 0%, #0F766E 100%);
   border: none;
   border-radius: 12px;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #ffffff;
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(13, 148, 136, 0.35);
+  box-shadow: 0 6px 18px rgba(13, 115, 119, 0.32);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -212,22 +224,24 @@
 }
 
 .login-submit-btn:hover {
-  background-color: #14b8a6;
+  filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 
 .login-submit-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+  transform: none;
 }
 
 .security-badge-footer {
   margin-top: 20px;
   padding-top: 16px;
-  border-top: 1px solid rgba(51, 65, 85, 0.5);
+  border-top: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 11.5px;
   color: #64748b;
 }

@@ -55,8 +55,8 @@ const LoginPage = () => {
       <div className="login-content-box">
         {/* Logo & Header */}
         <div className="login-header-block">
-          <div className="login-shield-icon">
-            <ShieldCheck className="w-9 h-9" />
+          <div className="login-clover-logo">
+            <img src="/logo.jpg" alt="LắcKy Logo" />
           </div>
           <h1 className="login-app-title">
             LắcKy <span className="portal-tag">Portal</span>
@@ -160,13 +160,13 @@ const LoginPage = () => {
 
           {/* Chú thích bảo mật */}
           <div className="security-badge-footer">
-            <Server className="w-3.5 h-3.5 text-teal-400" />
+            <Server className="w-3.5 h-3.5 text-teal-600" />
             <span>Xác thực RBAC phân quyền bảo mật 2 tầng</span>
           </div>
         </div>
 
         {/* Footer info */}
-        <p className="text-center text-xs text-slate-500 mt-6">
+        <p className="text-center text-xs text-white/80 mt-6">
           © {new Date().getFullYear()} LắcKy Platform. Bảo mật chuẩn Enterprise.
         </p>
       </div>
