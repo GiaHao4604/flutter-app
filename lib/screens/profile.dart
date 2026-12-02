@@ -393,6 +393,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
       
       final result = await _authApiService.getMe(token: token);
       if (mounted) {
+        if (!result.success && (result.statusCode == 401 || result.statusCode == 403 || result.statusCode == 404)) {
+          await _sessionService.clearToken();
+          if (mounted) {
+            Navigator.pushAndRemoveUntil(
+              context,
+              MaterialPageRoute(builder: (context) => const Login()),
+              (route) => false,
+            );
+          }
+          return;
+        }
         setState(() {
           if (result.success) {
             _userData = result.data;

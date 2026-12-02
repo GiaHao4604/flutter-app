@@ -6,6 +6,7 @@ import 'package:flutter_application_1/screens/register.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_application_1/services/notification_service.dart';
 import 'package:flutter_application_1/services/fcm_service.dart';
+import 'package:flutter_application_1/services/auth_api_service.dart';
 import 'package:flutter_application_1/services/auth_session_service.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -46,7 +47,14 @@ void main() async {
 
   String initialRoute = '/login';
   if (token != null && token.trim().isNotEmpty) {
-    initialRoute = '/home';
+    try {
+      final me = await AuthApiService().getMe(token: token);
+      if (me.success) {
+        initialRoute = '/home';
+      } else if (me.statusCode == 401 || me.statusCode == 403 || me.statusCode == 404) {
+        await sessionService.clearToken();
+      }
+    } catch (_) {}
   }
 
   runApp(MainApp(initialRoute: initialRoute));
