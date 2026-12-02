@@ -72,9 +72,15 @@ async function getConversations(req, res) {
        JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = ?
        JOIN conversation_members other_member ON other_member.conversation_id = c.id AND other_member.user_id <> ?
        JOIN users partner ON partner.id = other_member.user_id
-       LEFT JOIN messages m ON m.id = (
-         SELECT id FROM messages WHERE conversation_id = c.id ORDER BY created_at DESC LIMIT 1
-       )
+       LEFT JOIN (
+         SELECT m1.*
+         FROM messages m1
+         INNER JOIN (
+           SELECT conversation_id, MAX(id) AS max_id
+           FROM messages
+           GROUP BY conversation_id
+         ) latest ON m1.id = latest.max_id
+       ) m ON m.conversation_id = c.id
        LEFT JOIN (
          SELECT conversation_id, COUNT(*) AS unread_count
          FROM messages

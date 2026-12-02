@@ -435,7 +435,7 @@ exports.aiClassify = async (req, res) => {
         ];
 
         const aiPromise = model.generateContent(parts);
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), 12000));
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), 25000));
         const result = await Promise.race([aiPromise, timeoutPromise]);
 
         const rawText = result.response.text();
@@ -491,11 +491,18 @@ exports.aiClassify = async (req, res) => {
     }
 
     if (!classificationResult) {
-      return res.status(400).json({
-        success: false,
-        code: 'INVALID_IMAGE',
-        message: 'Ảnh không thấy rõ món đồ nào. Vui lòng chụp lại rõ ràng món đồ bạn muốn tặng!'
-      });
+      // Nếu AI tạm thời quá tải/timeout chứ không phải ảnh đen/trống, cho phép người dùng tự điền ở bước 3
+      classificationResult = {
+        identified_product: 'Món đồ chia sẻ',
+        brand: '',
+        model: '',
+        suggested_category: 'Khác',
+        description: 'Đồ dùng đã qua sử dụng, còn sử dụng tốt.',
+        condition_state: 'Khá tốt (Đã dùng)',
+        estimated_value: null,
+        pricing_basis: 'AI tạm thời chưa định giá được, bạn có thể tự kiểm tra lại thông tin.',
+        confidence: 'LOW'
+      };
     }
 
     res.json({
