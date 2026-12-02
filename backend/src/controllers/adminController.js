@@ -32,13 +32,12 @@ async function getUsersChart(req, res) {
     const [rows] = await pool.query(`
       SELECT DATE(created_at) as date, COUNT(*) as count 
       FROM users 
-      WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+      WHERE role = "user" AND created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
       GROUP BY DATE(created_at)
       ORDER BY date ASC
     `);
     
-    // Thống kê tổng quan từ Database
-    const [allUsersRows] = await pool.query('SELECT COUNT(*) as total FROM users');
+    // Thống kê tổng quan từ Database (chỉ tính tài khoản người dùng thường, không gộp admin)
     const [totalUsersRows] = await pool.query('SELECT COUNT(*) as total FROM users WHERE role = "user"');
     const [totalAdminsRows] = await pool.query('SELECT COUNT(*) as total FROM users WHERE role IN ("admin", "director_admin")');
     const [totalItemsRows] = await pool.query('SELECT COUNT(*) as total FROM items WHERE status != "deleted"');
@@ -91,6 +90,7 @@ async function getUsersChart(req, res) {
         SUM(CASE WHEN created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as this_month,
         SUM(CASE WHEN created_at >= DATE_SUB(DATE_FORMAT(NOW(), '%Y-%m-01'), INTERVAL 1 MONTH) AND created_at < DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as last_month
       FROM users
+      WHERE role = "user"
     `);
     const userGrowth = calculateGrowth(userGrowthRows[0]?.this_month, userGrowthRows[0]?.last_month);
 
@@ -133,7 +133,7 @@ async function getUsersChart(req, res) {
       data: {
         chartData: rows,
         monthlyStats,
-        totalUsers: allUsersRows[0]?.total || 0,
+        totalUsers: totalUsersRows[0]?.total || 0,
         totalAdmins: totalAdminsRows[0]?.total || 0,
         totalPosts: totalItemsRows[0]?.total || 0,
         totalTransactions: totalTransactions,
