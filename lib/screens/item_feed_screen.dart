@@ -853,7 +853,7 @@ class _ItemFeedScreenState extends State<ItemFeedScreen> {
         itemCount: items.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          childAspectRatio: 0.65,
+          childAspectRatio: 0.68,
           crossAxisSpacing: 10,
           mainAxisSpacing: 12,
         ),
@@ -880,6 +880,8 @@ class _ItemFeedScreenState extends State<ItemFeedScreen> {
     final rawImageUrl = item['image_url'] ?? '';
     final imageUrl = PostApiService.resolveMediaUrl(rawImageUrl);
     final timeStr = _formatTimeAgo(item['created_at'] ?? item['createdAt']);
+    final userName = (item['user_name'] ?? 'Người dùng').toString().trim();
+    final userAvatar = PostApiService.resolveMediaUrl(item['avatar_url']);
 
     // Hiển thị khu vực thực tế của bài đăng (không gắn khoảng cách km ảo)
     final String displayLocation = location.isNotEmpty ? location : 'Chưa cập nhật';
@@ -1017,6 +1019,41 @@ class _ItemFeedScreenState extends State<ItemFeedScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const Spacer(),
+
+                    // Avatar & Tên người đăng bài
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 9.5,
+                          backgroundColor: const Color(0xFF0F766E).withValues(alpha: 0.12),
+                          backgroundImage: userAvatar.isNotEmpty ? NetworkImage(userAvatar) : null,
+                          child: userAvatar.isEmpty
+                              ? Text(
+                                  userName.isNotEmpty ? userName[0].toUpperCase() : 'U',
+                                  style: GoogleFonts.beVietnamPro(
+                                    color: const Color(0xFF0F766E),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            userName.isNotEmpty ? userName : 'Người dùng',
+                            style: GoogleFonts.beVietnamPro(
+                              color: const Color(0xFF374151),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
 
                     // Vị trí khu vực (kèm km) & Thời gian ở đáy thẻ
                     Row(
