@@ -24,7 +24,7 @@ jobs:
           channel: 'stable'
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --dart-define=API_BASE_URL=https://flutter-app-cbp4.onrender.com
+      - run: flutter build apk --release --dart-define=API_BASE_URL=https://lacky-app.onrender.com
       - uses: actions/upload-artifact@v4
         with:
           name: lacky-app-release-apk
