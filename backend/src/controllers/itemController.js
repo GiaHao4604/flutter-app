@@ -18,8 +18,8 @@ const {
   deleteCloudOrDiskFile,
 } = require('../utils/cloudinaryHelper');
 
-// Khởi tạo Gemini AI bằng API Key trong file .env
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || 'MISSING_API_KEY');
+// Khởi tạo Gemini AI bằng API Key trong file .env (trim phòng trường hợp dư khoảng trắng trên Render)
+const genAI = new GoogleGenerativeAI((process.env.GEMINI_API_KEY || 'MISSING_API_KEY').trim());
 
 // Danh sách model Gemini Vision sắp xếp theo tốc độ thực tế (1.8s -> 3.5s)
 const CANDIDATE_MODELS = [
