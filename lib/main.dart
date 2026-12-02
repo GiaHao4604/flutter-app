@@ -36,6 +36,9 @@ void main() async {
     // Bỏ qua nếu có lỗi, không crash app
   }
 
+  // Ẩn thanh điều hướng điện thoại (3 nút dưới) khi mở ứng dụng; vuốt từ cạnh để hiện tạm rồi tự ẩn
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
   // Làm trong suốt thanh Status Bar (pin, sóng, đồng hồ)
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,

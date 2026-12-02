@@ -500,29 +500,35 @@ class _LoginState extends State<Login> {
   }
 
   Widget _buildBottomSignUp() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          "Chưa có tài khoản? ",
-          style: GoogleFonts.beVietnamPro(
-            color: const Color(0xFF64748B),
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        GestureDetector(
-          onTap: () => Navigator.pushReplacementNamed(context, '/register'),
-          child: Text(
-            'Đăng ký ngay',
-            style: GoogleFonts.beVietnamPro(
-              color: const Color(0xFF0F766E),
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              "Chưa có tài khoản? ",
+              style: GoogleFonts.beVietnamPro(
+                color: const Color(0xFF64748B),
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
+            GestureDetector(
+              onTap: () => Navigator.pushReplacementNamed(context, '/register'),
+              child: Text(
+                'Đăng ký ngay',
+                style: GoogleFonts.beVietnamPro(
+                  color: const Color(0xFF0F766E),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
