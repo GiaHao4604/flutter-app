@@ -371,16 +371,22 @@ async function deleteUser(req, res) {
       }
     } catch (_) {}
 
-    // 3. Xóa dữ liệu trong Database (Chủ động xóa để tránh lỗi mồ côi nếu DB set null thay vì cascade)
-    await pool.query('DELETE FROM transactions WHERE user_id = ?', [userId]);
-    await pool.query('DELETE FROM budgets WHERE user_id = ?', [userId]);
-    await pool.query('DELETE FROM calendar_entries WHERE user_id = ?', [userId]);
-    await pool.query('DELETE FROM categories WHERE user_id = ?', [userId]);
-    await pool.query('DELETE FROM messages WHERE sender_id = ?', [userId]);
-    await pool.query('DELETE FROM conversation_members WHERE user_id = ?', [userId]);
-    try {
-      await pool.query('DELETE FROM items WHERE user_id = ?', [userId]);
-    } catch (_) {}
+    // 3. Xóa dữ liệu liên quan trong Database (bọc an toàn từng bảng để không lỗi nếu bảng/cột không tồn tại)
+    const cleanupQueries = [
+      ['DELETE FROM transactions WHERE giver_id = ? OR receiver_id = ?', [userId, userId]],
+      ['DELETE FROM post_reports WHERE user_id = ?', [userId]],
+      ['DELETE FROM feedbacks WHERE user_id = ?', [userId]],
+      ['DELETE FROM notifications WHERE user_id = ?', [userId]],
+      ['DELETE FROM password_reset_otps WHERE user_id = ?', [userId]],
+      ['DELETE FROM messages WHERE sender_id = ?', [userId]],
+      ['DELETE FROM conversation_members WHERE user_id = ?', [userId]],
+      ['DELETE FROM items WHERE user_id = ?', [userId]],
+    ];
+    for (const [sql, params] of cleanupQueries) {
+      try {
+        await pool.query(sql, params);
+      } catch (_) {}
+    }
 
     // 4. Cuối cùng, Xóa người dùng
     await pool.query('DELETE FROM users WHERE id = ?', [userId]);
@@ -1072,6 +1078,32 @@ async function cancelTransactionByAdmin(req, res) {
   }
 }
 
+async function deleteTransactionByAdmin(req, res) {
+  try {
+    const transactionId = req.params.id;
+    const [trans] = await pool.query('SELECT * FROM transactions WHERE id = ?', [transactionId]);
+    if (trans.length === 0) {
+      return res.status(404).json({ success: false, message: 'Giao dịch không tồn tại' });
+    }
+
+    const transaction = trans[0];
+    if (transaction.proof_image_url) {
+      try { await deleteCloudOrDiskFile(transaction.proof_image_url); } catch (_) {}
+    }
+
+    await pool.query('DELETE FROM transactions WHERE id = ?', [transactionId]);
+    if (transaction.status !== 'completed' && transaction.item_id) {
+      await pool.query('UPDATE items SET status = "available", hold_until = NULL WHERE id = ? AND status = "pending"', [transaction.item_id]);
+    }
+
+    await recordAuditLog(req, 'Xóa giao dịch', 'transaction', transactionId, `Xóa giao dịch #${transactionId} (item_id: ${transaction.item_id})`);
+    return res.json({ success: true, message: 'Đã xóa giao dịch thành công' });
+  } catch (error) {
+    console.error('deleteTransactionByAdmin error:', error);
+    return res.status(500).json({ success: false, message: 'Lỗi khi xóa giao dịch' });
+  }
+}
+
 async function getAuditLogs(req, res) {
   try {
     const { search = '', eventType = 'all', adminId = 'all', range = 'all', limit = 200 } = req.query;
@@ -1149,5 +1181,6 @@ module.exports = {
   transferDirectorAdmin,
   getAllTransactions,
   cancelTransactionByAdmin,
+  deleteTransactionByAdmin,
   getAuditLogs
 };

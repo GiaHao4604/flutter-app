@@ -18,6 +18,7 @@ const {
   transferDirectorAdmin,
   getAllTransactions,
   cancelTransactionByAdmin,
+  deleteTransactionByAdmin,
   getAuditLogs
 } = require('../controllers/adminController');
 const {
@@ -62,6 +63,7 @@ router.delete('/reports/:id', deleteReport);
 // Transactions Management (Quản lý Giao dịch & Bàn giao)
 router.get('/transactions', getAllTransactions);
 router.put('/transactions/:id/cancel', cancelTransactionByAdmin);
+router.delete('/transactions/:id', deleteTransactionByAdmin);
 
 // Audit Logs (Nhật ký thao tác Admin)
 router.get('/audit-logs', getAuditLogs);

@@ -27,7 +27,8 @@ import {
   ExternalLink,
   ShieldCheck,
   UserCheck,
-  History
+  History,
+  Trash2
 } from 'lucide-react';
 import '../styles/TransactionsPage.css';
 
@@ -117,6 +118,31 @@ const TransactionsPage = () => {
   const showToast = (msg, type = 'success') => {
     setFeedbackMsg({ text: msg, type });
     setTimeout(() => setFeedbackMsg(null), 4000);
+  };
+
+  const handleDeleteTransaction = (txId) => {
+    setConfirmState({
+      title: `Xóa giao dịch #${txId}`,
+      message: `Bạn có chắc chắn muốn xóa vĩnh viễn giao dịch #${txId}?\nHành động này không thể hoàn tác.`,
+      confirmText: 'Xóa giao dịch',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsProcessing(true);
+          const res = await axiosClient.delete(`/api/admin/transactions/${txId}`);
+          if (res?.success) {
+            showToast(res.message || 'Đã xóa giao dịch thành công!');
+            fetchTransactions();
+            setIsDetailModalOpen(false);
+          }
+        } catch (err) {
+          showToast(err.message || 'Lỗi khi xóa giao dịch', 'error');
+        } finally {
+          setIsProcessing(false);
+          setConfirmState(null);
+        }
+      },
+    });
   };
 
   // Hủy giao dịch (khi phát hiện vi phạm / gian lận)
@@ -546,6 +572,14 @@ const TransactionsPage = () => {
                               <XCircle className="w-4 h-4" />
                             </button>
                           )}
+
+                          <button
+                            onClick={() => handleDeleteTransaction(tx.id)}
+                            className="tx-action-btn text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                            title="Xóa giao dịch"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </td>
                     </tr>
