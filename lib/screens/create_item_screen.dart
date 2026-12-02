@@ -1447,6 +1447,30 @@ class _CreateItemScreenState extends State<CreateItemScreen> with SingleTickerPr
                                       ],
                                     ),
                                   ),
+                                  if (_detectedBrand != null && _detectedBrand!.trim().isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFECFDF5),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: const Color(0xFFA7F3D0)),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.sell_outlined, size: 15, color: Color(0xFF0F766E)),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            _detectedBrand!.trim(),
+                                            style: GoogleFonts.beVietnamPro(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: const Color(0xFF0F766E),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                 ],
                               ),
                               if (_descriptionController.text.trim().isNotEmpty) ...[

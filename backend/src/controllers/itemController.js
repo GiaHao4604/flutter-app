@@ -389,10 +389,10 @@ exports.aiClassify = async (req, res) => {
 
           QUY TẮC THẨM ĐỊNH:
           1. Chỉ báo {"error": "INVALID_IMAGE"} khi ảnh hoàn toàn tối đen 100%, bị che kín ống kính hoặc chỉ chụp mặt tường/sàn nhà trống trơn không có bất kỳ đồ vật nào.
-          2. Khi có đồ vật, hãy nhận diện thật chính xác:
-             - "identified_product": Tên chính xác của đồ vật trong ảnh (Ví dụ: "Laptop Lenovo ThinkPad", "Chuột không dây Logitech", "Quạt đứng Senko", "Điện thoại Samsung Galaxy"...).
-             - "brand": Thương hiệu nếu nhìn thấy logo hoặc tem (hoặc "").
-             - "model": Model nếu đọc được tem mác (hoặc "").
+          2. Khi có đồ vật, hãy nhận diện thật chính xác và CHỦ ĐỘNG SOI KỸ LOGO / TEM MÁC / CHỮ IN trên cả ảnh toàn thân và ảnh chi tiết để đọc tên thương hiệu:
+             - "identified_product": Tên chính xác của đồ vật KÈM THƯƠNG HIỆU nếu nhận diện được (Ví dụ: "Laptop Lenovo ThinkPad", "Chuột không dây Logitech", "Quạt đứng Senko", "Điện thoại Samsung Galaxy", "Nồi cơm điện Sharp", "Áo khoác Nike"...).
+             - "brand": Tên thương hiệu chuẩn (viết hoa chữ cái đầu, ví dụ: "Logitech", "Dell", "HP", "Lenovo", "Asus", "Apple", "Samsung", "Xiaomi", "Senko", "Toshiba", "Lock&Lock", "Nike", "Adidas"...). Soi kỹ logo/chữ dập nổi/tem nhãn/kiểu dáng đặc trưng; chỉ để "" nếu thực sự là đồ không nhãn hiệu hoặc không thể nhận biết.
+             - "model": Mã model/dòng sản phẩm nếu đọc được từ tem mác hoặc nhận diện chắc chắn (hoặc "").
              - "suggested_category": Chọn 1 trong 7 danh mục: ["Thời trang", "Điện tử", "Gia dụng", "Sách & Học tập", "Nội thất", "Đồ chơi & Mẹ bé", "Khác"].
              - "description": Mô tả siêu ngắn gọn, trung thực (1-2 câu, dưới 35 từ) TUÂN THỦ CÔNG THỨC 3 VẾ:
                  + VẾ 1 (Tên & Màu sắc): Loại đồ vật + màu sắc/chất liệu chính.
@@ -480,11 +480,17 @@ exports.aiClassify = async (req, res) => {
         }
 
         const cleanedDescription = cleanDescriptionText(parsedData.description || '');
+        const detectedBrand = String(parsedData.brand || '').trim();
+        const detectedModel = String(parsedData.model || '').trim();
+        let detectedProduct = String(parsedData.identified_product || 'Món đồ chia sẻ').trim();
+        if (detectedBrand && !detectedProduct.toLowerCase().includes(detectedBrand.toLowerCase())) {
+          detectedProduct = `${detectedProduct} ${detectedBrand}`;
+        }
 
         classificationResult = {
-          identified_product: parsedData.identified_product || 'Món đồ chia sẻ',
-          brand: parsedData.brand || '',
-          model: parsedData.model || '',
+          identified_product: detectedProduct,
+          brand: detectedBrand,
+          model: detectedModel,
           suggested_category: matchedCategory,
           description: cleanedDescription,
           condition_state: matchedCondition,
