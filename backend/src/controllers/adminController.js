@@ -631,7 +631,7 @@ const { recordAuditLog } = require('../utils/auditLogger');
 
     const [posts] = await pool.query(query, params);
 
-    // Tính toán thống kê tổng quan (Mini KPIs - Chỉ tính các bài hợp lệ, loại trừ hoàn toàn bài đã xóa)
+    // Tính toán thống kê tổng quan (Mini KPIs - Khớp với 2 trạng thái hiển thị trên UI: Đang hiển thị & Đã trao tặng)
     const [statsRows] = await pool.query(`
       SELECT 
         COUNT(*) as total_items,
@@ -640,7 +640,7 @@ const { recordAuditLog } = require('../utils/auditLogger');
         SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_count,
         SUM(COALESCE(ai_estimated_value, 0)) as total_ai_value
       FROM items
-      WHERE status != 'deleted'
+      WHERE status IN ('available', 'completed')
     `);
 
     // Đếm số lượng bài đăng có báo cáo vi phạm cần duyệt
