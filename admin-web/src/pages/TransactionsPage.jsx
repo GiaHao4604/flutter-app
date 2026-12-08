@@ -223,7 +223,7 @@ const TransactionsPage = () => {
             border: `1px solid ${feedbackMsg.type === 'error' ? '#fecdd3' : '#a7f3d0'}`
           }}
         >
-          {feedbackMsg.type === 'error' ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
+          {feedbackMsg.type === 'error' ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
           <span>{feedbackMsg.text}</span>
         </div>
       )}
