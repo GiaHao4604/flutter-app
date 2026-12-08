@@ -1010,6 +1010,18 @@ async function getAllTransactions(req, res) {
       });
 
       // Lọc theo trạng thái cho mode grouped (nếu người dùng chọn filter)
+      const groupedStats = {
+        total: finalData.length,
+        totalItems: finalData.length,
+        requested: finalData.filter(d => d.status === 'requested').length,
+        pending: finalData.filter(d => ['confirmed', 'delivering', 'scheduled'].includes(d.status)).length,
+        completed: finalData.filter(d => d.status === 'completed').length,
+        cancelled: finalData.filter(d => d.status === 'cancelled').length,
+        totalSavedValue: finalData
+          .filter(d => d.status === 'completed')
+          .reduce((sum, d) => sum + Number(d.item_ai_value || 0), 0),
+      };
+
       if (status && status !== 'all') {
         if (status === 'pending') {
           finalData = finalData.filter(d => ['confirmed', 'delivering', 'scheduled'].includes(d.status));
@@ -1017,6 +1029,12 @@ async function getAllTransactions(req, res) {
           finalData = finalData.filter(d => d.status === status);
         }
       }
+
+      return res.json({
+        success: true,
+        stats: groupedStats,
+        data: finalData
+      });
     }
 
     return res.json({
