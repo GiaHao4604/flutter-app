@@ -228,6 +228,17 @@ const TransactionsPage = () => {
         </div>
       )}
 
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText}
+        variant={confirmState?.variant}
+        isLoading={isProcessing}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
+
       {/* 1. Header Trang */}
       <div className="tx-header-box">
         <div>
